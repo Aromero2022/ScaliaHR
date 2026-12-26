@@ -71,6 +71,7 @@ const ROUTES: readonly Route[] = [
   { route: "/admin-center/picklists/[code]", name: "listas-valores", path: () => "/admin-center/picklists/test_state" },
   { route: "/admin-center/rate-limits", name: "limites" },
   { route: "/admin-center/theme", name: "tema" },
+  { route: "/admin-center/theme/assistant", name: "tema-asistente" },
   { route: "/admin-center/user-accounts", name: "cuentas" },
   { route: "/admin-center/user-permissions", name: "permisos-usuario" },
   { route: "/admin-center/workflows", name: "workflows" },

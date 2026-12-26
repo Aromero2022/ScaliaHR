@@ -142,6 +142,8 @@ const PAGE = "/admin-center/theme";
 /** «Tema» as the seed leaves it: a draft with both logos, the favicon and the login's background; PR 7f-2: and no background for Glass, whose space has no «Quitar». */
 const THEME_EDITOR = [
   'link "Volver a Administración"',
+  // PR 7g-3: the way to the assistant, inside its invitation: this company has published nothing yet.
+  'link "Usar el asistente"',
   'radio "Clean" [checked]',
   'radio "Usar el del estilo" [checked]',
   'radio "Usar el del estilo" [checked]',
@@ -589,6 +591,8 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
         await page.keyboard.press("Enter");
         const dialog = page.getByRole("dialog", { name: t.publishDialog.title });
         await expect(dialog).toBeVisible();
+        // PR 7g-3: with nothing published it does not say that a published version is retired.
+        await expect(dialog.getByText(t.publishDialog.firstBody, { exact: true })).toBeVisible();
         await axeEveryPreset(page, `«Tema», confirmación de «Publicar» ${width} px`, () => expect(dialog).toBeVisible());
         await dialog.getByRole("button", { name: t.cancel, exact: true }).focus();
         await page.keyboard.press("Enter");
@@ -824,6 +828,8 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await page.keyboard.press("Enter");
       await page.keyboard.press("Tab");
       await expect(main(page).getByRole("link", { name: "Volver a Administración" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(main(page).getByRole("link", { name: t.assistant.open, exact: true })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(presetRadio(page, "clean")).toBeFocused();
       await page.keyboard.press("ArrowDown");

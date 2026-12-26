@@ -28,6 +28,7 @@ const SOLID: Readonly<Record<string, { count: number; why: string }>> = {
   "app/auth/confirm/confirm-recovery.tsx": { count: 1, why: "outside the shell: no layer there" },
   "app/password-change/page.tsx": { count: 1, why: "outside the shell: no layer there" },
   "app/unsubscribe/shell.tsx": { count: 1, why: "outside the shell: no layer there" },
+  "components/theme-samples.tsx": { count: 4, why: "pictures of a style, with the variables of that style: one in a glass variant paints its cards with the preview's own mark" },
   "app/error.tsx": { count: 1, why: "replaces the shell: no layer there" },
 };
 
@@ -38,7 +39,8 @@ const SOLID: Readonly<Record<string, { count: number; why: string }>> = {
  */
 const HELD: Readonly<Record<string, { count: number; by: string }>> = {
   "components/company-settings-form.tsx": { count: 2, by: "the page's card" },
-  "components/theme-images.tsx": { count: 1, by: "the draft's card, in theme-manager.tsx" },
+  "components/theme-images.tsx": { count: 1, by: "the draft's card, in theme-manager.tsx, and the assistant's, in theme-assistant.tsx" },
+  "components/theme-choices.tsx": { count: 1, by: "the draft's card, in theme-manager.tsx, and the assistant's, in theme-assistant.tsx" },
   "components/role-editor.tsx": { count: 1, by: "a solid box of its own, inside it" },
   "components/navigation/command-palette.tsx": { count: 1, by: "⌘K, a dialog: always solid" },
   "components/ui/skeleton.tsx": { count: 1, by: "nothing: its text is for the screen reader alone" },
