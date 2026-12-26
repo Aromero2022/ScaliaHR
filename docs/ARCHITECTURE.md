@@ -1800,13 +1800,17 @@ and 2026-12-26 (ROADMAP). No migration, no new Server Action, no dependency.
   without changes it writes nothing. The assistant always opens at step 1 with
   what is saved, says so when there was a draft, and «Empezar de nuevo» is
   «Descartar borrador» with its confirmation. Another person's change stops it
-  with the usual refusal and a button that loads the theme as it is.
+  with the usual refusal and a button that loads the theme as it is. So does
+  another person's publication, restore or return to Scalia's theme: the
+  assistant says with «Publicar» which version it saw published, and the server
+  undoes the publication when it retires any other one. The draft stays. The
+  editor of «Tema» does not say it, and publishes as before.
 - **Step 1.** The logo and, behind a button, the one for dark backgrounds, with
   the crop and the rules of D75. The colors stay as they are and are changed in
   «Tema»: the palettes taken from the logo are PR 7g-4.
-- **Step 3.** What cannot be seen in the pictures and changes against the theme
-  in use (the typeface, the favicon, a background, also when it is taken away) is
-  named in the confirmation. With nothing to publish there is no «Publicar»; a
+- **Step 3.** What the assistant does not change but the publication would,
+  against the theme in use (the typeface, the favicon, a background, also when it
+  is taken away), is named in the confirmation. With nothing to publish there is no «Publicar»; a
   company that never published may publish Clean as it is. Publishing goes to
   «Tema» with a full load (D70), for the published theme to reach the page.
 - **Fixed on the way, by the user's answer 6.** The confirmation of a first
@@ -1818,9 +1822,12 @@ and 2026-12-26 (ROADMAP). No migration, no new Server Action, no dependency.
 - **Five minutes for a person, measured.** The e2e suite signs in with an
   account whose only key is `admin.manage_theme`, in a company without a theme,
   and goes from opening «Tema» to the notice of the publication: 1.6 s of the
-  browser's time and 293 s estimated for a person (527 words on screen at 130 a
+  browser's time and 295 s estimated for a person (530 words on screen at 130 a
   minute, and 10 actions at 5 s). It fails over 60 s or 300 s. The estimate does
   not replace the session with a person, which is still pending.
+- **Glass.** The walk of PR 7f-3 (`theme-glass-routes.spec.ts`) covers the
+  assistant's page, 39 protected pages in all, and also its steps 2 and 3, in the
+  three variants.
 - Observation, not decided: in the Admin Center a page without permission
   answers its 404 page with status 200, because `loading.tsx` starts the answer
   before the page decides; the tab keeps the title of the address asked for.
