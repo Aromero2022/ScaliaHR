@@ -2317,6 +2317,8 @@ export const messages = {
     publishDialog: {
       title: "Publicar el borrador del tema",
       body: "Desde ahora se usa este tema, y la versión publicada antes queda retirada. Las demás sesiones lo ven en menos de un minuto.",
+      // PR 7g-3: with no published version there is none to retire.
+      firstBody: "Desde ahora se usa este tema. Las demás sesiones lo ven en menos de un minuto.",
       submit: "Publicar versión",
     },
     restoreDialog: {
@@ -2463,6 +2465,70 @@ export const messages = {
       // PR 7e-2b (the user's precision 3 of 2026-12-22): the copy for the emails is over 100 KiB even as a palette PNG.
       emailLogoTooComplex:
         "No se guardó el logo: es demasiado complejo para mostrarse en los correos. Sube una versión más simple: con menos colores, sin degradados ni sombras y con fondo transparente.",
+    },
+    // PR 7g-3 (the user's answers of 2026-12-25 and 2026-12-26): the assistant, in three steps. Every word on screen
+    // counts against the 5 minutes estimated for a person (the timed test in e2e/theme-wizard.spec.ts).
+    assistant: {
+      open: "Usar el asistente",
+      invite: { heading: "Dale a la aplicación la imagen de tu empresa", body: "En 3 pasos: sube tu logo, elige un estilo y publícalo." },
+      title: "Asistente de Tema",
+      back: "Volver a Tema",
+      steps: { logo: "Sube tu logo", style: "Elige un estilo", review: "Revisa y publica" },
+      previous: "Atrás",
+      next: "Siguiente",
+      draftFound: (n: number) => `Ya había un borrador sin publicar (el ${n}) y el asistente empieza con él.`,
+      startOver: "Empezar de nuevo",
+      imagesFailed: "Puede que falte alguna imagen en estas vistas previas. Recarga la página para verlas.",
+      logo: {
+        heading: "Logo",
+        intro: "Puedes seguir sin logo. Nada se usa hasta que lo publiques.",
+        addDark: "Agregar un logo para fondos oscuros",
+        colors: "Los colores se cambian en «Tema».",
+      },
+      style: {
+        hint: "Las cifras son de ejemplo.",
+        // Read with each style's name in place of its picture, which is hidden from assistive technology. No colors: a company's own may replace them.
+        looks: {
+          clean: "Fondo claro y neutro, con esquinas un poco redondeadas.",
+          glass: "Fondo que se trasluce, con esquinas redondeadas.",
+          soft: "Fondo cálido, con esquinas redondeadas y sombras suaves.",
+          midnight: "Fondo claro de tono frío y un modo oscuro muy profundo.",
+          editorial: "Fondo marfil, esquinas casi rectas y títulos con letra de libro.",
+          bento: "Fondo gris neutro, con tarjetas de esquinas muy redondeadas.",
+        },
+        primaryLow: "El color principal que se usa no se distingue bien con este estilo. Elige otro estilo o aplica la sugerencia.",
+      },
+      review: {
+        hint: "Imágenes de ejemplo, con datos inventados.",
+        device: "Pantalla",
+        devices: { computer: "Computadora", phone: "Celular" },
+        mode: "Modo",
+        modes: { light: "Claro", dark: "Oscuro" },
+        screens: { login: "Inicio de sesión", home: "Inicio", form: "Un formulario" },
+        loginBrandHint: "Se ve en el subdominio de tu empresa.",
+        noChanges: "No hay cambios que publicar.",
+        // For who does not see the pictures, which are hidden from assistive technology.
+        shown: (style: string) =>
+          `Las imágenes muestran el inicio de sesión, el inicio y un formulario con el estilo ${style}. «Pantalla» y «Modo» solo cambian cómo se ven aquí.`,
+        alsoChanges: (items: string) => `Frente al tema en uso, también cambia: ${items}.`,
+        alsoRemoved: (items: string) => `Se quita: ${items}.`,
+        items: { font: "la tipografía", favicon: "el favicon", login_background: "el fondo del inicio de sesión", glass_background: "el fondo de Glass" },
+      },
+      // The pictures' own words: invented figures and no person's name.
+      sample: {
+        people: "Personas",
+        pending: "Pendientes",
+        openings: "Vacantes",
+        open: "Ver",
+        home: "Inicio",
+        requests: "Solicitudes",
+        newRequest: "Nueva solicitud",
+        form: "Cambiar de puesto",
+        fields: { position: "Puesto", department: "Departamento" },
+        values: { position: "Analista", department: "Finanzas" },
+        save: "Guardar",
+        cancel: "Cancelar",
+      },
     },
   },
   // D59 (Phase 10, PR 6): workflow configuration in Admin Center.

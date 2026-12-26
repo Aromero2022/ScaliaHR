@@ -15,9 +15,11 @@ import {
   ResetTheme,
   RestoreThemeVersion,
   SaveThemeDraft,
+  PublishTheme,
   ThemeDraftRef,
   type ThemeActionResult,
   type ThemeImageActionResult,
+  type ThemeSaveResult,
 } from "@/lib/theme/theme-input";
 
 // D18 (Phase 11, PR 7c): «Tema». In D64's order: a write token (D28), zod
@@ -79,7 +81,7 @@ async function revalidateTheme(tenantId: string): Promise<void> {
   }
 }
 
-export async function saveThemeDraftAction(input: unknown): Promise<ThemeActionResult> {
+export async function saveThemeDraftAction(input: unknown): Promise<ThemeSaveResult> {
   // limitWrite, zod and authorize, in that order (D28, D31).
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
@@ -89,8 +91,8 @@ export async function saveThemeDraftAction(input: unknown): Promise<ThemeActionR
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const written = await saveThemeDraft(auth.ok, parsed.data);
   if (!written.success) return written;
-  const { version, created, changed } = written.data;
-  return { success: true, data: { message: created ? t.created(version) : changed ? t.saved : t.unchanged } };
+  const { draft, created, changed } = written.data;
+  return { success: true, data: { message: created ? t.created(draft.version) : changed ? t.saved : t.unchanged, draft } };
 }
 
 export async function discardThemeDraftAction(input: unknown): Promise<ThemeActionResult> {
@@ -110,7 +112,7 @@ export async function publishThemeAction(input: unknown): Promise<ThemeActionRes
   // limitWrite, zod and authorize, in that order (D28, D31).
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
-  const parsed = ThemeDraftRef.safeParse(input);
+  const parsed = PublishTheme.safeParse(input);
   if (!parsed.success) return { success: false, error: e.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };

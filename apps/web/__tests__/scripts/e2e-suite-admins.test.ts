@@ -36,7 +36,7 @@ const REASSIGNING_PAGES = /\/admin-center\/workflows\/stalled\b/;
 /** Files that name every account by design: the list itself and the logins. */
 const LISTS = new Set(["support/env.ts", "login.setup.ts"]);
 
-type Spec = { appRole: string; totp: boolean; adminGroup?: boolean };
+type Spec = { userId: string; appRole: string; totp: boolean; adminGroup?: boolean };
 const ACCOUNTS: Readonly<Record<string, Spec>> = E2E_ACCOUNTS;
 const SUITES: Readonly<Record<string, string>> = E2E_SUITE_ADMINS;
 const isAccount = (key: string) => Object.hasOwn(ACCOUNTS, key);
@@ -90,8 +90,8 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
   return problems;
 }
 
-/** D18 (PR 7c): the administrator of «Tema»'s suite. */
-const THEME_ADMIN = "adminTema";
+/** D18 (PR 7c): the administrator of «Tema»'s suite; and (PR 7g-3) the one of its assistant's, with the timed run. */
+const THEME_ADMINS = { "admin-theme.spec.ts": "adminTema", "theme-wizard.spec.ts": "adminAsistente" };
 
 const APP_DIR = path.resolve(__dirname, "../../src/app");
 
@@ -135,17 +135,21 @@ describe("e2e: one administrator per suite of «Gestionar datos» and the Pickli
 
   it("gives each of those administrators the admin's role, TOTP (AAL2) and the All Administrators group", () => {
     for (const key of Object.values(SUITES)) {
-      if (key === THEME_ADMIN) continue;
+      if (Object.values(THEME_ADMINS).includes(key)) continue;
       expect(ACCOUNTS[key], key).toMatchObject({ appRole: ACCOUNTS.admin.appRole, totp: true, adminGroup: true });
     }
   });
 
-  // D18 (PR 7c), the one exception: «Tema» opens with admin.manage_theme alone (the user's answer 5), so its suite's
+  // D18 (PR 7c), the exception: «Tema» opens with admin.manage_theme alone (the user's answer 5), so its suite's
   // administrator is an employee outside All Administrators, with TOTP all the same (an administrator-category key asks
-  // AAL2 everywhere, D63 G4). She is «Tema»'s administrator and no other suite's.
-  it("gives «Tema»'s administrator, the only exception, an employee's role with TOTP and no administrator group (PR 7c)", () => {
-    expect(Object.entries(SUITES).filter(([, key]) => ACCOUNTS[key]?.adminGroup !== true)).toEqual([["admin-theme.spec.ts", THEME_ADMIN]]);
-    expect(ACCOUNTS[THEME_ADMIN]).toEqual({ email: expect.any(String), userId: expect.any(String), appRole: "employee", totp: true });
+  // AAL2 everywhere, D63 G4). PR 7g-3 (the user's answer of 2026-12-26): exactly two, each by its name, and each the
+  // administrator of one suite: «Tema»'s and its assistant's.
+  it("gives the administrators of «Tema» and of its assistant, the only two exceptions, an employee's role with TOTP and no administrator group (PR 7c, 7g-3)", () => {
+    expect(Object.entries(SUITES).filter(([, key]) => ACCOUNTS[key]?.adminGroup !== true)).toEqual(Object.entries(THEME_ADMINS));
+    for (const key of Object.values(THEME_ADMINS)) {
+      expect(ACCOUNTS[key], key).toEqual({ email: expect.any(String), userId: expect.any(String), appRole: "employee", totp: true });
+    }
+    expect(new Set(Object.values(THEME_ADMINS).map((key) => ACCOUNTS[key]?.userId)).size).toBe(2);
   });
 
   describe("fails on what it guards against", () => {

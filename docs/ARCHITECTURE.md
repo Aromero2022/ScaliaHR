@@ -1780,6 +1780,75 @@ its own, 7g-3. No migration, no new Server Action and no dependency.
 - The observation that closes the note of PR 7g-1 (an animated PNG stored as its
   first frame) no longer holds.
 
+**Update (2026-12-26, Phase 11 PR 7g-3): the assistant, in three steps.** For
+whoever has never used a theme editor: `/admin-center/theme/assistant` takes the
+company's logo, a style and the publication. Decided by the user on 2026-12-25
+and 2026-12-26 (ROADMAP). No migration, no new Server Action, no dependency.
+
+- **Who.** `admin.manage_theme` at edit, checked by the page itself. Whoever
+  only reads the theme sees no button and gets the page of any address without
+  permission. «Tema» always shows «Usar el asistente»; while the company has no
+  version that was ever published, inside an invitation, which goes away with
+  the first publication and does not come back if the company returns to
+  Scalia's theme.
+- **What it writes with.** «Tema»'s own actions (save, publish, discard, image
+  upload and removal), so the limits, the AAL2 check, zod, the permission and
+  the database's guards are the same ones. The answer of a save now carries the
+  draft's id and stamp, which the next step's save and the publication send
+  back: without it each step would need a reload.
+- **The draft.** Each «Siguiente» with changes saves the company's only draft;
+  without changes it writes nothing. The assistant always opens at step 1 with
+  what is saved, says so when there was a draft, and «Empezar de nuevo» is
+  «Descartar borrador» with its confirmation. Another person's change stops it
+  with the usual refusal and a button that loads the theme as it is. So does
+  another person's publication, restore or return to Scalia's theme: the
+  assistant says with «Publicar» which version it saw published, and the server
+  undoes the publication when it retires any other one. The draft stays. The
+  editor of «Tema» does not say it, and publishes as before.
+- **Step 1.** The logo and, behind a button, the one for dark backgrounds, with
+  the crop and the rules of D75. The colors stay as they are and are changed in
+  «Tema»: the palettes taken from the logo are PR 7g-4.
+- **Step 3.** What the assistant does not change but the publication would,
+  against the theme in use (the typeface, the favicon, a background, also when it
+  is taken away), is named in the confirmation. With nothing to publish there is no «Publicar»; a
+  company that never published may publish Clean as it is. Publishing goes to
+  «Tema» with a full load (D70), for the published theme to reach the page.
+- **Fixed on the way, by the user's answer 6.** The confirmation of a first
+  publication said that the version published before is retired when there was
+  none, in «Tema» too. Both now say what is true.
+- **The pictures read no employee.** Their figures are invented and have no
+  person's name. A test locks every table of `public` that the page has no
+  reason to read and the page still answers.
+- **Five minutes for a person, measured.** The e2e suite signs in with an
+  account whose only key is `admin.manage_theme`, in a company without a theme,
+  and goes from opening «Tema» to the notice of the publication: 1.6 s of the
+  browser's time and 295 s estimated for a person (530 words on screen at 130 a
+  minute, and 10 actions at 5 s). It fails over 60 s or 300 s. The estimate does
+  not replace the session with a person, which is still pending.
+- **Glass.** The walk of PR 7f-3 (`theme-glass-routes.spec.ts`) covers the
+  assistant's page, 39 protected pages in all, and also its steps 2 and 3, in the
+  three variants; and «Tema» with the invitation and without it, once published.
+- **Its own loading state** (`theme/loading.tsx`, as the Workflows' of D62).
+  The assistant hangs from «Tema», so from one to the other the boundary above
+  the page was one that stays mounted, and sometimes the page asked for never
+  came: React kept the transition suspended, with nothing left to resume it.
+  Measured on the production image with a processor 4 times slower, each try in
+  a new browser: to the assistant 5 of 21 tries held, and back 7 of 10; with
+  the file, 0 of 47 and 0 of 41.
+- Observation, not decided: the same happens, before this PR, from a list to the
+  page that hangs from it where there is no loading state between them. Measured
+  the same way: Picklists to one of its lists 8 of 10 and back 6 of 23, «Gestionar
+  datos» to an object 8 of 12, «Configurar objetos» to an object 6 of 19. It is
+  the likely cause of the failure of `admin-picklists.spec.ts` at line 91 that
+  D51's note of 2026-12-14 left without one. Proposed for a pull request of its
+  own in Phase 11, before PR 7g-4, for the user to decide.
+- Observation, not decided: in the Admin Center a page without permission
+  answers its 404 page with status 200, because `loading.tsx` starts the answer
+  before the page decides; the tab keeps the title of the address asked for.
+  True of every page there, before this PR.
+- Observation, not decided: restoring a version with nothing published still
+  says that the one in use is retired.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5458,6 +5527,26 @@ high, with the `accent` token. Only the dialog of
 space of «Tema» takes the focus while its controls are disabled, so it is drawn
 with the ring of every other element, the `focus` token around the box's own
 radius. No token, preset or variant changes.
+
+**Update (2026-12-26, Phase 11 PR 7g-3): the assistant's pictures.** Step 2
+shows the six styles as small screens, in light mode, and step 3 the login, the
+home page and a form, on a computer or a phone and in light or dark. They are
+drawn with each preset's own variables over a box (`previewStyle`, moved out of
+the editor to `lib/theme/preview-style.ts`), with the company's logo and name:
+no image of a style is stored, so a change to a preset reaches its picture.
+
+- Each picture is laid out at its real size and scaled to the width it is given,
+  so it never makes the page scroll sideways. It is `inert` and hidden from
+  assistive technology; each style has a sentence that says how it looks, read
+  with its name.
+- With Glass the variant is chosen under the cards and its card changes at once,
+  over the company's own background when there is one. The pictures lie on
+  Glass's preview layer and never on the page's.
+- A company's own primary color that falls short with the style chosen is said
+  there, with «Aplicar sugerencia» and the rule of D40; «Siguiente» waits. No
+  ratio is shown and no text says «preset».
+- «Paso X de 3» is the heading of each step and takes the focus when the step
+  changes, not when the page opens.
 ---
 
 ## D41 — Responsive Layout and Navigation

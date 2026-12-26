@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
 import { ThemeManager, type ThemeVersionView } from "@/components/theme-manager";
+import { ButtonLink } from "@/components/ui/button";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
@@ -14,9 +15,7 @@ import { PRESETS } from "@/lib/theme/presets";
 import { loadThemeManager, type ThemeVersionRow } from "@/lib/theme/theme-read";
 import { PRESET_IDS } from "@/lib/theme/tokens";
 import { safeError } from "@/lib/errors/safe-error";
-import { signedFileUrl } from "@/lib/storage/signed-link";
-import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
-import type { ThemeImageView } from "@/lib/theme/theme-input";
+import { signedThemeImages } from "@/lib/theme/theme-image-links";
 import {
   discardThemeDraftAction,
   publishThemeAction,
@@ -39,6 +38,9 @@ import {
 // browser still imports no preset module (D40). The Server Actions go to it as
 // props too: it imports nothing of actions.ts, whose brand check reads the
 // presets.
+//
+// PR 7g-3: the assistant (theme/assistant) is a page of its own, linked from
+// here for whoever can edit.
 const tool = messages.adminCenter.tools.theme;
 const t = messages.themeManager;
 
@@ -87,24 +89,10 @@ export default async function ThemePage() {
   };
 
   // PR 7e-1: the images the editor shows (the draft's, or the published version's), with links signed for this session.
-  const tenantId = claims.tenantId;
-  const shown = read.draft ?? read.published;
-  const signed = (space: ThemeImageSpace): ThemeImageView | null => {
-    const image = shown?.images[space] ?? null;
-    return image && { ...image, url: signedFileUrl({ tenantId, authUid: claims.userId, fileId: image.fileId }) };
-  };
-  let images: Record<ThemeImageSpace, ThemeImageView | null> | null = null;
+  let images: ReturnType<typeof signedThemeImages> | null = null;
   let imagesError: string | null = null;
   try {
-    images = {
-      logo_light: signed("logo_light"),
-      logo_dark: signed("logo_dark"),
-      // PR 7e-2a: the tab's icon.
-      favicon: signed("favicon"),
-      login_background: signed("login_background"),
-      // PR 7f-2: Glass's background, shown in the field and in the preview's Glass.
-      glass_background: signed("glass_background"),
-    };
+    images = signedThemeImages(read.draft ?? read.published, { tenantId: claims.tenantId, authUid: claims.userId });
   } catch (error) {
     // FileLinkUnavailable: a deployment without the link secret cannot show the images, and says so with the request id.
     imagesError = await safeError("theme.image_links", error, t.errors.loadError);
@@ -117,37 +105,65 @@ export default async function ThemePage() {
       {read.error !== null || images === null ? (
         <LoadError message={read.error ?? imagesError ?? t.errors.loadError} />
       ) : (
-        // Its form starts from the versions it is given: a new draft or a new published version starts it afresh.
-        <ThemeManager
-          actions={{
-            save: saveThemeDraftAction,
-            publish: publishThemeAction,
-            discard: discardThemeDraftAction,
-            restore: restoreThemeVersionAction,
-            reset: resetThemeAction,
-            removeImage: removeThemeImageAction,
-          }}
-          images={images}
-          key={`${read.draft?.id ?? "none"}:${read.draft?.updatedAt ?? ""}:${read.published?.id ?? "none"}`}
-          presets={PRESET_IDS.map((id) => PRESETS[id])}
-          published={published}
-          draft={
-            read.draft && {
-              id: read.draft.id,
-              version: read.draft.version,
-              updatedAt: read.draft.updatedAt,
-              presetId: read.draft.presetId,
-              loginBrand: read.draft.loginBrand,
-              primary: read.draft.primary,
-              secondary: read.draft.secondary,
-              font: read.draft.font,
-              glassVariant: read.draft.glassVariant,
+        <>
+          {edit.allowed && <AssistantLink invite={read.history.length === 0} />}
+          {/* Its form starts from the versions it is given: a new draft or a new published version starts it afresh. */}
+          <ThemeManager
+            actions={{
+              save: saveThemeDraftAction,
+              publish: publishThemeAction,
+              discard: discardThemeDraftAction,
+              restore: restoreThemeVersionAction,
+              reset: resetThemeAction,
+              removeImage: removeThemeImageAction,
+            }}
+            images={images}
+            key={`${read.draft?.id ?? "none"}:${read.draft?.updatedAt ?? ""}:${read.published?.id ?? "none"}`}
+            presets={PRESET_IDS.map((id) => PRESETS[id])}
+            published={published}
+            draft={
+              read.draft && {
+                id: read.draft.id,
+                version: read.draft.version,
+                updatedAt: read.draft.updatedAt,
+                presetId: read.draft.presetId,
+                loginBrand: read.draft.loginBrand,
+                primary: read.draft.primary,
+                secondary: read.draft.secondary,
+                font: read.draft.font,
+                glassVariant: read.draft.glassVariant,
+              }
             }
-          }
-          history={read.history.map(toView)}
-          canEdit={edit.allowed}
-        />
+            history={read.history.map(toView)}
+            canEdit={edit.allowed}
+          />
+        </>
       )}
     </div>
+  );
+}
+
+/** PR 7g-3: the way to the assistant, always there for who can edit; an invitation until the company publishes a theme. */
+function AssistantLink({ invite }: { invite: boolean }) {
+  const link = (
+    <ButtonLink variant="secondary" href="/admin-center/theme/assistant">
+      {t.assistant.open}
+    </ButtonLink>
+  );
+  if (!invite) {
+    return (
+      <div data-glass-strip className="w-fit">
+        {link}
+      </div>
+    );
+  }
+  return (
+    <section aria-labelledby="theme-invite" data-glass-card className="space-y-3 rounded-xl border border-accent-fg bg-surface p-6 ring-1 ring-accent-fg">
+      <h2 id="theme-invite" className="text-base font-semibold text-fg">
+        {t.assistant.invite.heading}
+      </h2>
+      <p className="text-sm text-fg">{t.assistant.invite.body}</p>
+      {link}
+    </section>
   );
 }

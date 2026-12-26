@@ -26,7 +26,8 @@ const ALLOWED: Record<string, string> = {
   // loads in full right after (fullReload in components/company-settings-form.tsx), so the page it renders is not kept.
   "app/(protected)/admin-center/company-settings/actions.ts": "saved zone: the tenant's cached zone, then a full load",
   // D18 (PR 7c): a change to the published theme revalidates the tenant's cached theme after the commit; the screen
-  // loads in full after every saved change (fullReload in components/theme-manager.tsx).
+  // loads in full after every saved change (fullReload in components/theme-manager.tsx; fullNavigate after publishing in
+  // components/theme-assistant.tsx, PR 7g-3).
   "app/(protected)/admin-center/theme/actions.ts": "published theme: the tenant's cached theme, then a full load",
 };
 
@@ -67,6 +68,10 @@ describe("no action renders the page it was called from again (D59, PR 7)", () =
     expect(revalidations(theme)).toEqual(["revalidateTag"]);
     expect(theme).toMatch(/try \{\s*revalidateTag\(tenantThemeTag\(tenantId\)\);\s*\} catch/);
     expect(files.get("components/theme-manager.tsx")).toMatch(/if \(result\.success\) \{\s*fullReload\(result\.data\.message\);\s*return;/);
+    // Its assistant (PR 7g-3) publishes too: it goes to «Tema» with a full load.
+    const assistant = files.get("components/theme-assistant.tsx") ?? "";
+    expect(assistant.match(/actions\.publish\(/g)).toHaveLength(1);
+    expect(assistant).toMatch(/actions\.publish\(.*\n\s*if \(result\.success\) fullNavigate\("\/admin-center\/theme", result\.data\.message\);/);
   });
 
   it("catches each call and leaves comments alone (negative control)", () => {

@@ -105,6 +105,8 @@ async function rows(tenantId: string): Promise<Row[]> {
 
 const draftOf = async (tenantId: string) => (await rows(tenantId)).find((v) => v.status === "draft") ?? null;
 const publishedOf = async (tenantId: string) => (await rows(tenantId)).find((v) => v.status === "published") ?? null;
+/** What a save answers of the draft (PR 7g-3). */
+const stampOf = (row: Row) => ({ id: row.id, version: row.version, updatedAt: row.updated_at });
 const refOf = (row: Row | null) => (row === null ? null : { id: row.id, updatedAt: row.updated_at });
 
 async function audits(tenantId: string): Promise<{ entity_id: string; user_id: string | null; diff: Record<string, unknown> }[]> {
@@ -263,8 +265,10 @@ describe("who may write the variant (D18, PR 7f-3)", () => {
     expect(await snapshot()).toEqual(before);
     // And the editor does change it.
     signIn(a, editorA);
-    expect(await actions.saveThemeDraftAction(input)).toEqual({ success: true, data: { message: t.saved } });
-    expect(await draftOf(a.id)).toMatchObject({ id: draft.id, glass_variant: "intense" });
+    const saved = await actions.saveThemeDraftAction(input);
+    const now = (await draftOf(a.id))!;
+    expect(saved).toEqual({ success: true, data: { message: t.saved, draft: stampOf(now) } });
+    expect(now).toMatchObject({ id: draft.id, glass_variant: "intense" });
   });
 
   it("the table itself, as prisma_app: the same people, whatever the code asks before", async () => {
@@ -356,8 +360,9 @@ describe("the variant in the draft and the versions (D18, PR 7f-3)", () => {
     expect((await audits(a.id)).at(-1)).toMatchObject({ entity_id: soft.id, user_id: editorA.userId, diff: { action: "save_draft", preset: ["clean", "soft"], glass_variant: ["panel", "cards"] } });
     expect((await loadThemeManager({ userId: editorA.authId, tenantId: a.id })).draft).toMatchObject({ presetId: "soft", glassVariant: "cards" });
     // The same values again write nothing; the variant alone is a change.
-    expect(await send("soft", "cards")).toEqual({ success: true, data: { message: t.unchanged } });
-    expect(await send("soft", "panel")).toEqual({ success: true, data: { message: t.saved } });
+    expect(await send("soft", "cards")).toEqual({ success: true, data: { message: t.unchanged, draft: stampOf((await draftOf(a.id))!) } });
+    const saved = await send("soft", "panel");
+    expect(saved).toEqual({ success: true, data: { message: t.saved, draft: stampOf((await draftOf(a.id))!) } });
     expect((await audits(a.id)).at(-1)!.diff).toMatchObject({ preset: ["soft", "soft"], glass_variant: ["cards", "panel"] });
     await save("soft", "cards");
     const v1 = await publish();

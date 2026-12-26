@@ -8,7 +8,8 @@
 // without its second factor shows (mfa-enroll.spec.ts, mfa-step.spec.ts), are the app's whole (protected) tree:
 // __tests__/static/glass-route-coverage.test.ts fails when a page is in neither.
 // The suite signs in with its own administrator (D66): many of these pages spend the reader's «api» bucket.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { messages } from "../../src/lib/i18n/es-MX";
 import { GLASS_VARIANTS, withGlassVariant, type GlassVariant } from "../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { e2eAccounts, storageStatePath } from "./support/env";
@@ -26,9 +27,62 @@ interface Route {
   name: string;
   /** The address opened, for a page with an id or a code; the route itself without it. */
   path?: () => string | Promise<string>;
+  /** PR 7g-3: what the page shows only after a control is used: measured too, from where the walk before it left the page. */
+  then?: readonly { name: string; reach: (page: Page) => Promise<void>; /** The sample of Glass the page draws there. */ sample?: "panel" }[];
 }
 
 const VALUES = "/admin-center/manage-data/event_reason";
+
+/** The assistant's steps 2 and 3, saving nothing: Glass is chosen, with its variants on the page, and put back before «Siguiente». */
+const assistant = messages.themeManager.assistant;
+const ASSISTANT_STEPS: Route["then"] = [
+  {
+    name: "tema-asistente-paso-2",
+    sample: "panel",
+    reach: async (page) => {
+      await page.getByRole("button", { name: assistant.next, exact: true }).click();
+      await page.getByRole("radio", { name: PRESETS.glass.label, exact: true }).check();
+      await expect(page.locator('input[name="theme-glass-variant"]')).toHaveCount(GLASS_VARIANTS.length);
+    },
+  },
+  {
+    name: "tema-asistente-paso-3",
+    reach: async (page) => {
+      await page.getByRole("radio", { name: PRESETS.clean.label, exact: true }).check();
+      await page.getByRole("button", { name: assistant.next, exact: true }).click();
+      await expect(page.locator('input[name="assistant-mode"]')).toHaveCount(2);
+    },
+  },
+];
+
+/** PR 7g-3: «Tema» with its invitation, whatever a suite before this one published and retired. As postgres. */
+async function neverPublished(): Promise<string> {
+  await withDb((db) => db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1 AND status = 'retired'", [DEMO_TENANT]));
+  return "/admin-center/theme";
+}
+
+/**
+ * PR 7g-3: «Tema» once the company has published, without the invitation and with its history: the way to the assistant
+ * then lies on the page, outside a card. Published and retired in one transaction, so no process ever serves it.
+ */
+const PUBLISHED_ONCE: Route["then"] = [
+  {
+    name: "tema-ya-publicado",
+    reach: async (page) => {
+      // The walk before this one measured the invitation.
+      await expect(page.getByRole("heading", { name: assistant.invite.heading, exact: true })).toBeVisible();
+      await withDb(async (db) => {
+        await db.query("BEGIN");
+        await db.query("INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, status) VALUES ($1, 'clean', false, 'published')", [DEMO_TENANT]);
+        await db.query("UPDATE public.theme_versions SET status = 'retired' WHERE tenant_id = $1 AND status = 'published'", [DEMO_TENANT]);
+        await db.query("COMMIT");
+      });
+      await openProtected(page, "/admin-center/theme");
+      await expect(page.getByRole("heading", { name: assistant.invite.heading, exact: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: assistant.open, exact: true })).toBeVisible();
+    },
+  },
+];
 
 /** The record of «Motivo del evento» the setup creates for the run (E2E_DEMO, scripts/e2e-accounts.mjs). */
 async function reasonRecord(): Promise<string> {
@@ -70,7 +124,8 @@ const ROUTES: readonly Route[] = [
   { route: "/admin-center/picklists", name: "listas" },
   { route: "/admin-center/picklists/[code]", name: "listas-valores", path: () => "/admin-center/picklists/test_state" },
   { route: "/admin-center/rate-limits", name: "limites" },
-  { route: "/admin-center/theme", name: "tema" },
+  { route: "/admin-center/theme", name: "tema", path: neverPublished, then: PUBLISHED_ONCE },
+  { route: "/admin-center/theme/assistant", name: "tema-asistente", then: ASSISTANT_STEPS },
   { route: "/admin-center/user-accounts", name: "cuentas" },
   { route: "/admin-center/user-permissions", name: "permisos-usuario" },
   { route: "/admin-center/workflows", name: "workflows" },
@@ -102,14 +157,18 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
 
   for (const target of ROUTES) {
     test(`${target.name}: «Panel», «Tarjetas» e «Intenso» en claro y oscuro a 360, 768 y 1280 px, sobre la imagen peor de cada modo`, async ({ page }) => {
-      // One load, 18 measures and 18 sweeps of the focus.
-      test.setTimeout(240_000);
+      // One load, 18 measures and 18 sweeps of the focus; as many for each step a control opens.
+      test.setTimeout(240_000 * (1 + (target.then?.length ?? 0)));
       const lms = target.route === "/lms";
       if (lms) await licenseLms(true);
       try {
         const problems = watchPage(page);
         await openProtected(page, target.path ? await target.path() : target.route);
         expect(await walkGlass(page, target.route, target.name)).toEqual([]);
+        for (const { name, reach, sample } of target.then ?? []) {
+          await reach(page);
+          expect(await walkGlass(page, target.route, name, sample)).toEqual([]);
+        }
         expect(problems()).toEqual([]);
       } finally {
         if (lms) await licenseLms(false);

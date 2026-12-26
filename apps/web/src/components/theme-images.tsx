@@ -52,17 +52,19 @@ export interface ThemeImagesProps {
   grounds: { light: CSSProperties; dark: CSSProperties };
   /** «Cargar la versión vigente», which a write that found the screen out of date gives the focus to. */
   reload: RefObject<HTMLButtonElement | null>;
+  /** PR 7g-3: the assistant asks for the logos alone, with words of its own; without it, every space. */
+  only?: { spaces: readonly ThemeImageSpace[]; heading: string; intro: string };
 }
 
-export function ThemeImages({ images, stamp, disabled, onBusy, onResult, remove, grounds, reload }: ThemeImagesProps) {
+export function ThemeImages({ images, stamp, disabled, onBusy, onResult, remove, grounds, reload, only }: ThemeImagesProps) {
   return (
     <section aria-labelledby="theme-images" className="space-y-4">
       <h3 id="theme-images" className="text-sm font-semibold text-fg">
-        {im.heading}
+        {only?.heading ?? im.heading}
       </h3>
-      <p className="text-xs text-fg-subtle">{im.intro}</p>
+      <p className="text-xs text-fg-subtle">{only?.intro ?? im.intro}</p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {THEME_IMAGE_SPACES.map((space) => (
+        {(only?.spaces ?? THEME_IMAGE_SPACES).map((space) => (
           <ImageSpace
             key={space}
             space={space}
@@ -98,7 +100,7 @@ function ImageSpace({
   remove,
   reload,
   ground,
-}: Omit<ThemeImagesProps, "images" | "grounds"> & { space: ThemeImageSpace; image: ThemeImageView | null; ground: CSSProperties }) {
+}: Omit<ThemeImagesProps, "images" | "grounds" | "only"> & { space: ThemeImageSpace; image: ThemeImageView | null; ground: CSSProperties }) {
   const [status, setStatus] = useState<Status>(null);
   const [crop, setCrop] = useState<Crop | null>(null);
   const input = useRef<HTMLInputElement>(null);

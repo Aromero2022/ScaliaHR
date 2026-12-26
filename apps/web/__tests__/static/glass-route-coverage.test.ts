@@ -69,7 +69,7 @@ describe("Glass is measured on every protected page (D18, D40, PR 7f-3)", () => 
   it("walks the app's whole protected tree, each page once", () => {
     const walked = specs.flatMap((s) => s.routes);
     const tree = pages();
-    expect(tree.length, "protected pages").toBeGreaterThanOrEqual(38);
+    expect(tree.length, "protected pages").toBeGreaterThanOrEqual(39);
     expect(tree.filter((route) => !walked.includes(route)), "protected pages no suite measures with Glass").toEqual([]);
     expect(walked.filter((route) => !tree.includes(route)), "routes that are no page any more").toEqual([]);
     expect(walked.filter((route, i) => walked.indexOf(route) !== i), "routes walked twice").toEqual([]);

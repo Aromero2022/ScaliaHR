@@ -76,6 +76,9 @@ function signIn(tenant: TestTenant, user: TestUser, aal: "aal1" | "aal2" = "aal2
   mockGetClaims.mockResolvedValue({ userId: user.authId, email: user.email, tenantId: tenant.id, appRole: null, aal });
 }
 
+/** What a save answers of the draft (PR 7g-3). */
+const stampOf = ({ id, version, updatedAt }: { id: string; version: number; updatedAt: string }) => ({ id, version, updatedAt });
+
 const scopeOf = (tenant: TestTenant, user: TestUser) => ({ userId: user.authId, tenantId: tenant.id });
 
 interface Row {
@@ -168,7 +171,8 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
 
     const created = await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: true, glassVariant: "panel", ...NO_BRAND });
     const first = (await draftOf(a, editorA)).draft!;
-    expect(created).toEqual({ success: true, data: { message: t.created(first.version) } });
+    // PR 7g-3: with the draft as it is now, as the read gives it, so the assistant's next write sends it back.
+    expect(created).toEqual({ success: true, data: { message: t.created(first.version), draft: stampOf(first) } });
     expect(first).toMatchObject({ presetId: "soft", loginBrand: true, status: "draft" });
     // A second draft is refused: another administrator started one first.
     expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toEqual({
@@ -180,13 +184,11 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     const ref1 = { id: first.id, updatedAt: first.updatedAt };
     expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "soft", loginBrand: true, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: true,
-      data: { message: t.unchanged },
+      data: { message: t.unchanged, draft: stampOf(first) },
     });
-    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "midnight", loginBrand: true, glassVariant: "panel", ...NO_BRAND })).toEqual({
-      success: true,
-      data: { message: t.saved },
-    });
+    const changed = await actions.saveThemeDraftAction({ draft: ref1, presetId: "midnight", loginBrand: true, glassVariant: "panel", ...NO_BRAND });
     const second = (await draftOf(a, editorA)).draft!;
+    expect(changed).toEqual({ success: true, data: { message: t.saved, draft: stampOf(second) } });
     expect(second.updatedAt).not.toBe(first.updatedAt);
     // What the screen showed before the save is stale now.
     expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "bento", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toEqual({
@@ -422,7 +424,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     const ref = { id: draft.id, updatedAt: draft.updatedAt };
     expect(await actions.saveThemeDraftAction({ draft: ref, presetId: "soft", loginBrand: false, glassVariant: "panel", ...brand })).toEqual({
       success: true,
-      data: { message: t.unchanged },
+      data: { message: t.unchanged, draft: stampOf(draft) },
     });
 
     const rowsBefore = await rows(a.id);
@@ -442,11 +444,9 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
       if (from && to) pair = { color, from, to };
     }
     expect(pair).not.toBeNull();
-    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: pair!.from, loginBrand: false, glassVariant: "panel", ...brand, primary: pair!.color })).toEqual({
-      success: true,
-      data: { message: t.saved },
-    });
+    const saved = await actions.saveThemeDraftAction({ draft: ref, presetId: pair!.from, loginBrand: false, glassVariant: "panel", ...brand, primary: pair!.color });
     const moved = (await draftOf(a, editorA)).draft!;
+    expect(saved).toEqual({ success: true, data: { message: t.saved, draft: stampOf(moved) } });
     const movedRef = { id: moved.id, updatedAt: moved.updatedAt };
     const rowsMoved = await rows(a.id);
     expect(await actions.saveThemeDraftAction({ draft: movedRef, presetId: pair!.to, loginBrand: false, glassVariant: "panel", ...brand, primary: pair!.color })).toEqual({

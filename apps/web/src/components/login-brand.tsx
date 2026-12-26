@@ -13,7 +13,15 @@ import { messages } from "@/lib/i18n/es-MX";
 /* eslint-disable @next/next/no-img-element -- the files come from /login/brand, which the server checks; next/image would fetch them again through its optimizer. */
 
 /** The company's logo with its name as text alternative, or Scalia HR's name. */
-export function BrandMark({ brand, as: Tag, className }: { brand: LoginBrandView | null; as: "h1" | "p"; className: string }) {
+export function BrandMark({
+  brand,
+  as: Tag,
+  className,
+}: {
+  brand: Pick<LoginBrandView, "tenantName" | "logoLight" | "logoDark"> | null;
+  as: "h1" | "p";
+  className: string;
+}) {
   const light = brand?.logoLight ?? null;
   const dark = brand?.logoDark ?? null;
   if (!brand || (!light && !dark)) return <Tag className={className}>{messages.app.name}</Tag>;
@@ -31,7 +39,7 @@ export function BrandMark({ brand, as: Tag, className }: { brand: LoginBrandView
  * page's <main> is relative and isolated), never under the form or the
  * privacy notice, which keep their solid surface.
  */
-export function LoginBackground({ brand }: { brand: LoginBrandView | null }) {
+export function LoginBackground({ brand }: { brand: Pick<LoginBrandView, "background"> | null }) {
   if (!brand?.background) return null;
   return (
     <img

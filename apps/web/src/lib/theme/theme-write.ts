@@ -207,6 +207,18 @@ export async function publishedForNewDraft(tx: Tx, scope: ThemeScope): Promise<T
 }
 
 /**
+ * PR 7g-3: the version this transaction's theme_publish() retired, null for none. The guard dates it with now(), the
+ * transaction's own time. Read after the publication, which holds the tenant's versions: before it, another person's
+ * restore could still come in between.
+ */
+export async function retiredByThisPublication(tx: Tx, scope: ThemeScope): Promise<string | null> {
+  const [retired] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT t.id::text AS id FROM public.theme_versions t
+    WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status = 'retired' AND t.retired_at = now()`;
+  return retired?.id ?? null;
+}
+
+/**
  * The draft the administrator reviewed, locked: of this tenant, still a draft
  * and with the updated_at they saw. Otherwise it changed (another save) or is
  * gone (published). FOR UPDATE reads only a row the UPDATE policy lets this

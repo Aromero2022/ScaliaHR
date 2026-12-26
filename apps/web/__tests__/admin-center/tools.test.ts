@@ -191,11 +191,12 @@ describe("the Admin Center's tool registry (D62)", () => {
     }
   });
 
-  it("keeps the loading boundaries that let a link back to the hub or to the workflows' list finish", () => {
+  it("keeps the loading boundaries that let a link back to the hub or to the workflows' list, or between «Tema» and its assistant, finish", () => {
     // D62: without them, going back sometimes never committed (the e2e
-    // «Volver a Administración» and «del editor a la lista» catch it by chance;
+    // «Volver a Administración», «del editor a la lista» and «de «Tema» al
+    // asistente y de vuelta» catch it by chance;
     // this catches their removal every time).
-    for (const segment of ["admin-center", "admin-center/workflows"]) {
+    for (const segment of ["admin-center", "admin-center/workflows", "admin-center/theme"]) {
       expect(existsSync(path.join(PROTECTED, segment, "loading.tsx")), segment).toBe(true);
     }
   });

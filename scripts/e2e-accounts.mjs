@@ -126,6 +126,10 @@ export const E2E_ACCOUNTS = {
   // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite and
   // is no other suite's account.
   adminVidrio: { email: `admin-vidrio@${E2E_EMAIL_DOMAIN}`, userId: employee(38), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D18 (PR 7g-3): the assistant of «Tema» (theme-wizard.spec.ts) and its timed run, which spend the reader's «api»
+  // bucket on every render. Nicolás Bravo (e39) was added to seed.sql for this suite and is no other suite's account.
+  // As Teresa Lozano: an employee with E2E_TEMA's role alone, so what is timed is what a person with that key does.
+  adminAsistente: { email: `admin-asistente@${E2E_EMAIL_DOMAIN}`, userId: employee(39), appRole: "employee", totp: true },
 };
 
 /** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
@@ -157,6 +161,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-mfa-reset.spec.ts": "adminMfa",
   "admin-theme.spec.ts": "adminTema",
   "theme-glass-routes.spec.ts": "adminVidrio",
+  "theme-wizard.spec.ts": "adminAsistente",
 };
 
 /**
@@ -250,9 +255,11 @@ async function seedArrastre(db) {
  * logo for light mode, one for dark mode and a login background (and, since PR 7e-2a, a favicon), solid PNGs made at setup. A draft of Clean without the
  * login brand names them; the suite saves and publishes it from «Tema», and a draft copies its files (theme-admin.ts).
  * cleanupTheme removes the demo tenant's versions (seed.sql has none), then these files and their objects.
+ * PR 7g-3: the group also holds the assistant's administrator (e39), who starts without a theme and stores files too.
  */
 export const E2E_TEMA = {
   admin: employee(37),
+  assistantAdmin: employee(39),
   role: `${E2E_MARK} Tema de la empresa`,
   group: `${E2E_MARK} Tema: quien lo cambia`,
   files: [
@@ -276,7 +283,9 @@ async function seedTemaRole(db) {
       [DEMO_TENANT, roleId],
     );
     await db.query("INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, $3)", [groupId, DEMO_TENANT, E2E_TEMA.group]);
-    await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [DEMO_TENANT, groupId, E2E_TEMA.admin]);
+    for (const member of [E2E_TEMA.admin, E2E_TEMA.assistantAdmin]) {
+      await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [DEMO_TENANT, groupId, member]);
+    }
     await db.query(
       "INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, 'self')",
       [DEMO_TENANT, roleId, groupId],
@@ -342,13 +351,16 @@ async function seedTemaBrand(db, adminAuthId) {
 
 /**
  * D18 (PR 7c): the demo tenant goes back to Clean, as in seed.sql: its theme versions (the suite's draft and every one
- * it published, restored or retired), then the brand files E2E_TEMA's administrator stored, and their objects. As
+ * it published, restored or retired), then the brand files E2E_TEMA's two administrators stored, and their objects. As
  * postgres, which no policy and no guard of a delete holds back. Their audit entries stay, as every audit entry does.
  */
 async function cleanupTheme(db) {
   // The versions first: their foreign keys name the files.
   const { rowCount: versions } = await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [DEMO_TENANT]);
-  const { rows } = await db.query("SELECT id, key FROM public.stored_files WHERE tenant_id = $1 AND created_by = $2", [DEMO_TENANT, E2E_TEMA.admin]);
+  const { rows } = await db.query("SELECT id, key FROM public.stored_files WHERE tenant_id = $1 AND created_by = ANY($2::uuid[])", [
+    DEMO_TENANT,
+    [E2E_TEMA.admin, E2E_TEMA.assistantAdmin],
+  ]);
   const gone = [];
   const failed = [];
   if (rows.length > 0) {

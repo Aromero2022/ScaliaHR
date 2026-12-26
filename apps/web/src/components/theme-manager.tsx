@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
+import { GlassVariantChoice, PrimaryProblem, THEME_CHECK as CHECK, THEME_OPTION as OPTION, THEME_RADIO as RADIO } from "@/components/theme-choices";
+import { ThemeConfirmDialog, type ThemeDialogState } from "@/components/theme-confirm";
 import { ThemeImages } from "@/components/theme-images";
 import { useGlassPhoto } from "@/components/use-glass-photo";
 import { SeenIn } from "@/components/seen-in";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
 import { Table, type Column } from "@/components/ui/table";
 import { messages } from "@/lib/i18n/es-MX";
@@ -20,16 +21,18 @@ import {
   secondarySuggestions,
   suggestPrimary,
   usableBrand,
-  type BrandFontId,
 } from "@/lib/theme/brand";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
 import { cssUrl } from "@/lib/theme/css-url";
-import { DEFAULT_GLASS_VARIANT, GLASS_VARIANTS, type GlassVariant, paintedColors, withGlassVariant } from "@/lib/theme/glass-variant";
+import { type GlassVariant, paintedColors, withGlassVariant } from "@/lib/theme/glass-variant";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
 import { logoSuggestions } from "@/lib/theme/logo-colors";
 import { logoPaletteOf } from "@/lib/theme/logo-read";
 import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
+import { previewStyle } from "@/lib/theme/preview-style";
+import { formOf, sameForm, type ThemeBrandValues, type ThemeForm } from "@/lib/theme/theme-form";
 import type {
+  PublishThemeInput,
   RemoveThemeImageInput,
   ResetThemeInput,
   RestoreThemeVersionInput,
@@ -39,8 +42,9 @@ import type {
   ThemeDraftStamp,
   ThemeImageActionResult,
   ThemeImageView,
+  ThemeSaveResult,
 } from "@/lib/theme/theme-input";
-import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePreset } from "@/lib/theme/tokens";
+import { FONT_STACKS, type PresetId, type ThemePreset } from "@/lib/theme/tokens";
 
 // D18 (Phase 11, PR 7c): «Tema». The administrator picks a preset and the
 // login opt-in, saves them as the draft and publishes it; a retired version is
@@ -94,12 +98,14 @@ import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePres
 // chosen, and it is saved with the draft all the same. With «Intenso» the
 // primary color has a stricter rule (brand.ts): one that does not pass is
 // said, and blocks, as always.
+//
+// PR 7g-3: the assistant (theme-assistant.tsx) starts from the same form and
+// offers some of these choices, so what both use has a module of its own:
+// theme-form.ts, preview-style.ts, theme-image-links.ts (both pages),
+// theme-choices.tsx and theme-confirm.tsx.
 const t = messages.themeManager;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
-const RADIO = "h-4 w-4 shrink-0 border-control bg-surface-raised text-accent-fg focus:ring-focus";
-const CHECK = "h-4 w-4 shrink-0 rounded-sm border-control bg-surface-raised text-accent-fg focus:ring-focus";
-const OPTION = "flex min-h-11 items-center gap-3 text-sm text-fg";
 const SWATCH = "h-5 w-5 shrink-0 rounded-sm border border-line";
 
 /** A version as the screen shows it: its preset's name, its files, its brand and its date, already formatted on the server. */
@@ -116,26 +122,12 @@ export interface ThemeVersionView {
   when: string;
 }
 
-/** The brand values as stored: null keeps the preset's own. */
-export interface ThemeBrandValues {
-  primary: string | null;
-  secondary: string | null;
-  font: BrandFontId | null;
-}
-
-export interface ThemeDraftView extends ThemeBrandValues {
-  id: string;
-  version: number;
-  updatedAt: string;
-  presetId: PresetId;
-  loginBrand: boolean;
-  glassVariant: GlassVariant;
-}
+export type ThemeDraftView = ThemeForm & ThemeDraftStamp;
 
 /** «Tema»'s Server Actions (app/(protected)/admin-center/theme/actions.ts), handed over by the page. */
 export interface ThemeActions {
-  save: (input: SaveThemeDraftInput) => Promise<ThemeActionResult>;
-  publish: (input: ThemeDraftRefInput) => Promise<ThemeActionResult>;
+  save: (input: SaveThemeDraftInput) => Promise<ThemeSaveResult>;
+  publish: (input: PublishThemeInput) => Promise<ThemeActionResult>;
   discard: (input: ThemeDraftRefInput) => Promise<ThemeActionResult>;
   restore: (input: RestoreThemeVersionInput) => Promise<ThemeActionResult>;
   reset: (input: ResetThemeInput) => Promise<ThemeActionResult>;
@@ -156,29 +148,6 @@ export interface ThemeManagerProps {
 }
 
 type Pending = "save" | "publish" | "restore" | "reset" | "discard";
-type DialogState = { kind: "publish" } | { kind: "reset" } | { kind: "discard" } | { kind: "restore"; id: string; version: number } | null;
-
-interface ThemeForm extends ThemeBrandValues {
-  presetId: PresetId;
-  loginBrand: boolean;
-  glassVariant: GlassVariant;
-}
-
-const CLEAN_FORM: ThemeForm = { presetId: "clean", loginBrand: false, primary: null, secondary: null, font: null, glassVariant: DEFAULT_GLASS_VARIANT };
-
-function formOf(saved: ThemeForm | null): ThemeForm {
-  if (!saved) return CLEAN_FORM;
-  const { presetId, loginBrand, primary, secondary, font, glassVariant } = saved;
-  return { presetId, loginBrand, primary, secondary, font, glassVariant };
-}
-
-const sameForm = (a: ThemeForm, b: ThemeForm) =>
-  a.presetId === b.presetId &&
-  a.loginBrand === b.loginBrand &&
-  a.primary === b.primary &&
-  a.secondary === b.secondary &&
-  a.font === b.font &&
-  a.glassVariant === b.glassVariant;
 
 /** What the exact-color field holds, as the form takes it: "" is the preset's own; "1a2b3c" gets its "#". */
 function normalizeHex(text: string): string {
@@ -204,7 +173,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   const [secondaryText, setSecondaryText] = useState(saved.secondary ?? "");
   const [advanced, setAdvanced] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [dialog, setDialog] = useState<DialogState>(null);
+  const [dialog, setDialog] = useState<ThemeDialogState>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = pending !== null || imageBusy;
 
@@ -459,34 +428,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
 
           {/* PR 7f-3: only with Glass chosen. Each option is described by what it looks like. */}
           {preset.id === "glass" && (
-            <fieldset aria-describedby="theme-glass-variant-seen theme-glass-variant-hint">
-              <legend className="mb-1 text-sm font-medium text-fg-muted">{t.glassVariantLegend}</legend>
-              <p id="theme-glass-variant-seen" className="mb-1 text-xs text-fg-subtle">
-                <SeenIn>{t.seenIn.glassVariant}</SeenIn>
-              </p>
-              <p id="theme-glass-variant-hint" className="mb-1 text-xs text-fg-subtle">
-                {t.glassVariantHint}
-              </p>
-              {GLASS_VARIANTS.map((variant) => (
-                <div key={variant} className="pb-1">
-                  <label className={OPTION}>
-                    <input
-                      type="radio"
-                      name="theme-glass-variant"
-                      value={variant}
-                      checked={form.glassVariant === variant}
-                      onChange={() => setForm((f) => ({ ...f, glassVariant: variant }))}
-                      aria-describedby={`theme-glass-variant-${variant}`}
-                      className={RADIO}
-                    />
-                    <span>{t.glassVariants[variant].name}</span>
-                  </label>
-                  <p id={`theme-glass-variant-${variant}`} className="pl-7 text-xs text-fg-subtle">
-                    {t.glassVariants[variant].hint}
-                  </p>
-                </div>
-              ))}
-            </fieldset>
+            <GlassVariantChoice value={form.glassVariant} onPick={(glassVariant) => setForm((f) => ({ ...f, glassVariant }))} />
           )}
 
           <ColorChoice
@@ -500,26 +442,18 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             onPick={setPrimary}
             problemId={primaryLow ? "theme-primary-problem" : undefined}
           />
-          <div aria-live="polite" id="theme-primary-problem">
-            {primaryLow && (
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-danger-fg">{t.primaryLow}</p>
-                {suggestion && (
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      // The message and this button go away: the focus moves to the color now checked, not to the page (WCAG 2.4.3).
-                      flushSync(() => setPrimary(suggestion));
-                      document.querySelector<HTMLInputElement>('input[name="theme-primary"]:checked')?.focus();
-                    }}
-                  >
-                    {t.applySuggestion}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
+          <PrimaryProblem
+            id="theme-primary-problem"
+            low={primaryLow}
+            text={t.primaryLow}
+            suggestion={suggestion}
+            disabled={busy}
+            onApply={(color) => {
+              // The message and this button go away: the focus moves to the color now checked, not to the page (WCAG 2.4.3).
+              flushSync(() => setPrimary(color));
+              document.querySelector<HTMLInputElement>('input[name="theme-primary"]:checked')?.focus();
+            }}
+          />
 
           <ColorChoice
             name="theme-secondary"
@@ -723,8 +657,9 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
         <Table caption={t.historyCaption} columns={columns} rows={[...history]} rowKey={(row) => row.id} empty={t.historyEmpty} />
       </section>
 
-      <ConfirmDialog
+      <ThemeConfirmDialog
         state={dialog}
+        replaces={published !== null}
         busy={busy}
         onClose={() => setDialog(null)}
         onConfirm={(state) => {
@@ -823,13 +758,6 @@ function ColorChoice({
   );
 }
 
-/** The --theme-* variables of one mode on the preview's own box: every token, so nothing of the page's theme leaks in. */
-function previewStyle(colors: ColorSet, sans: string, heading: string, scheme: "light" | "dark"): CSSProperties {
-  const vars: Record<string, string> = { colorScheme: scheme, "--theme-font-sans": sans, "--theme-font-heading": heading };
-  for (const token of COLOR_TOKENS) vars[`--theme-${token}`] = colors[token];
-  return vars as CSSProperties;
-}
-
 /**
  * A header bar, a heading, text with a link and a button: inert, it is a picture of the theme, not a control.
  * PR 7f-2: with `glass`, the body lies on Glass's layer (globals.css, [data-glass-preview]): the background (the
@@ -893,50 +821,5 @@ function PreviewSample({ style, glass }: { style: CSSProperties; glass: { photo:
         )}
       </div>
     </div>
-  );
-}
-
-function ConfirmDialog({
-  state,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  state: DialogState;
-  busy: boolean;
-  onClose: () => void;
-  onConfirm: (state: NonNullable<DialogState>) => void;
-}) {
-  // PR 7e-1: while the dialog closes, it keeps the text it was opened with, not the publish dialog's.
-  const [shown, setShown] = useState<NonNullable<DialogState> | null>(state);
-  if (state !== null && state !== shown) setShown(state);
-  const view = state ?? shown;
-  const text =
-    view?.kind === "restore"
-      ? { ...t.restoreDialog, title: t.restoreDialog.title(view.version) }
-      : view?.kind === "reset"
-        ? t.resetDialog
-        : view?.kind === "discard"
-          ? t.discardDialog
-          : t.publishDialog;
-  return (
-    <Dialog open={state !== null} onClose={onClose} title={text.title} busy={busy}>
-      <div className="space-y-5">
-        <p className="text-sm text-fg-muted">{text.body}</p>
-        <div className="flex flex-wrap gap-3 pt-1">
-          <Button
-            variant={view?.kind === "reset" || view?.kind === "discard" ? "danger" : "primary"}
-            className="flex-1"
-            loading={busy}
-            onClick={() => state && onConfirm(state)}
-          >
-            {text.submit}
-          </Button>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
-            {t.cancel}
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }
