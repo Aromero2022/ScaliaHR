@@ -2485,7 +2485,40 @@ export const messages = {
         heading: "Logo",
         intro: "Puedes seguir sin logo. Nada se usa hasta que lo publiques.",
         addDark: "Agregar un logo para fondos oscuros",
-        colors: "Los colores se cambian en «Tema».",
+      },
+      // PR 7g-4 (the user's answers of 2026-12-25 to 2026-12-27): the palettes made of the logo.
+      colors: {
+        heading: "Colores",
+        seenIn: "Se ven en los botones, los enlaces y la barra de arriba.",
+        names: {
+          keep: "Dejar los colores como están",
+          logo: "Color del logo",
+          bar: "Barra de color",
+          two: "Dos colores",
+          neutral: "Neutra",
+          blue: "Azul",
+          teal: "Verde azulado",
+          wine: "Vino",
+          mine: "Los colores que elegiste",
+        },
+        // Read with each name in place of its picture, which is hidden from assistive technology.
+        bar: { light: "Con la barra de arriba clara.", dark: "Con la barra de arriba oscura." },
+        // Said to a screen reader when a logo changes what is offered; the names say it on the screen.
+        fromLogo: "Hay colores tomados de tu logo para elegir.",
+        notFromLogo: "Estos colores no salen de tu logo.",
+        moved: (n: number) => (n === 1 ? "Ajustamos un color de tu logo para que se distinga bien." : "Ajustamos los colores de tu logo para que se distingan bien."),
+        before: "Antes",
+        after: "Ahora",
+        // `dark`: the bar is dark, and the logo for dark backgrounds is there («another») or missing («add»); «none»: the bar is light.
+        loss: {
+          main: (dark: "another" | "add" | "none") =>
+            `Tu logo no se distingue bien en la barra de arriba. ${dark === "add" ? "Elige otros colores o agrega un logo para fondos oscuros." : "Elige otros colores."}`,
+          part: (dark: "another" | "add" | "none") =>
+            `Una parte de tu logo se pierde en la barra oscura. ${dark === "another" ? "Sube otro logo para fondos oscuros, con colores claros." : "Agrega un logo para fondos oscuros."}`,
+          box: (dark: "another" | "add" | "none") =>
+            `El fondo blanco de tu logo se ve como un recuadro. ${dark === "add" ? "Súbelo con fondo transparente o agrega un logo para fondos oscuros." : "Súbelo con fondo transparente."}`,
+        },
+        swapped: "Ningún color deja ver bien tus dos logos. Revisa si están al revés: el más claro va en el espacio para fondos oscuros.",
       },
       style: {
         hint: "Las cifras son de ejemplo.",

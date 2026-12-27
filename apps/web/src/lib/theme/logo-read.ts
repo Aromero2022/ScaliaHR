@@ -1,5 +1,5 @@
-// D18 (Phase 11, PR 7e-1; its own module since PR 7g-2, so the assistant of the 7g-3 can read the logo too): the
-// browser's half of logo-colors.ts, which is only arithmetic. No image leaves the browser.
+// D18 (Phase 11, PR 7e-1; its own module since PR 7g-2): the browser's half of logo-colors.ts, which is only arithmetic,
+// for «Tema». The assistant reads the logo its own way (logo-pixels.ts, PR 7g-4). No image leaves the browser.
 import { paletteOf } from "./logo-colors";
 
 /** The logo's colors, read from its pixels (logo-colors.ts); none when the image cannot be read. */

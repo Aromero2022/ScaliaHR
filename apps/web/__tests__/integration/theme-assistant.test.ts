@@ -19,7 +19,8 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * AAL1 and no session, and writes nothing. Then its course: Clean published as
  * it is by a company that never published, «Empezar de nuevo», another
  * person's change (of the draft, and of the published version), a color that
- * does not pass, and a published version that never changes. And «Tema»: the way to the assistant, and its invitation,
+ * does not pass, the palettes of the logo, which do (PR 7g-4), and a published
+ * version that never changes. And «Tema»: the way to the assistant, and its invitation,
  * which goes away with the first publication and does not come back; and its
  * own «Publicar», refused after another person's publication (PR 7g-4).
  */
@@ -65,6 +66,9 @@ const actions = await import("@/app/(protected)/admin-center/theme/actions");
 const { ThemeAssistant } = await import("@/components/theme-assistant");
 const { ThemeManager } = await import("@/components/theme-manager");
 const { messages } = await import("@/lib/i18n/es-MX");
+const { logoPalettes } = await import("@/lib/theme/logo-palettes");
+const { PRESETS } = await import("@/lib/theme/presets");
+const { PRESET_IDS } = await import("@/lib/theme/tokens");
 const { prisma } = await import("@/lib/db/tenant-client");
 const { PageLoadError, LoadError } = await import("@/components/ui/load-error");
 const { rateLimitKey } = await import("@/lib/rate-limit");
@@ -471,6 +475,37 @@ describe("the assistant's course (D18, PR 7g-3)", () => {
       error: withId(t.errors.primaryLow),
     });
     await expect(db.query("UPDATE public.theme_versions SET glass_variant = 'intense' WHERE id = $1", [draft.id])).rejects.toMatchObject({
+      constraint: "theme_versions_primary_contrast",
+    });
+    expect(await themeRows()).toEqual(before);
+  });
+
+  it("the palettes of the logo (PR 7g-4) are saved, by the server and by the database, in every style; the logo's own color, when it had to be moved, by neither", async () => {
+    const styles = PRESET_IDS.map((id) => PRESETS[id]);
+    const steps = [0, 32, 64, 96, 128, 160, 192, 224, 255].map((n) => n.toString(16).padStart(2, "0"));
+    const logos = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
+    const palettesOf = (color: string) => logoPalettes(styles, { main: color, parts: [color], colors: [color], gray: false, whiteGround: false }, null);
+    // Every primary of the 729 colors and of the fixed ones, against the function of the table's CHECK.
+    const primaries = [...new Set([...logos.flatMap(palettesOf), ...logoPalettes(styles, null, null)].map(({ primary }) => primary))];
+    expect(primaries.length).toBeGreaterThan(700);
+    const { rows } = await db.query(
+      `SELECT preset, variant, color FROM unnest($1::text[]) preset, unnest(ARRAY['panel', 'cards']) variant, unnest($2::text[]) color
+       WHERE (variant = 'panel' OR preset = 'glass') AND public.theme_primary_ok(preset, variant, color) IS DISTINCT FROM true`,
+      [PRESET_IDS, primaries],
+    );
+    expect(rows).toEqual([]);
+    // Yellow, orange, sky and navy, and the fixed ones, through the assistant's own action.
+    let draft: Awaited<ReturnType<typeof save>> | null = null;
+    const some = [...["#facc15", "#f97316", "#38bdf8", "#0b1f4b"].flatMap(palettesOf), ...logoPalettes(styles, null, null)];
+    for (const [i, { primary, secondary }] of some.entries()) draft = await save(draft, { presetId: PRESET_IDS[i % PRESET_IDS.length]!, primary, secondary });
+    const before = await themeRows();
+    for (const presetId of PRESET_IDS) {
+      expect(await actions.saveThemeDraftAction({ draft: stampOf(draft!), ...CLEAN, presetId, primary: "#facc15", secondary: "#1f2937" }), presetId).toEqual({
+        success: false,
+        error: withId(t.errors.primaryLow),
+      });
+    }
+    await expect(db.query("UPDATE public.theme_versions SET primary_color = '#facc15' WHERE id = $1", [draft!.id])).rejects.toMatchObject({
       constraint: "theme_versions_primary_contrast",
     });
     expect(await themeRows()).toEqual(before);

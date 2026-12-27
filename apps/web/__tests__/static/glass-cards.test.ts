@@ -41,6 +41,7 @@ const HELD: Readonly<Record<string, { count: number; by: string }>> = {
   "components/company-settings-form.tsx": { count: 2, by: "the page's card" },
   "components/theme-images.tsx": { count: 1, by: "the draft's card, in theme-manager.tsx, and the assistant's, in theme-assistant.tsx" },
   "components/theme-choices.tsx": { count: 1, by: "the draft's card, in theme-manager.tsx, and the assistant's, in theme-assistant.tsx" },
+  "components/theme-palettes.tsx": { count: 1, by: "the assistant's card, in theme-assistant.tsx" },
   "components/role-editor.tsx": { count: 1, by: "a solid box of its own, inside it" },
   "components/navigation/command-palette.tsx": { count: 1, by: "⌘K, a dialog: always solid" },
   "components/ui/skeleton.tsx": { count: 1, by: "nothing: its text is for the screen reader alone" },
