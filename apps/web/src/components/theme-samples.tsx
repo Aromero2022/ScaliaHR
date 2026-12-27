@@ -21,8 +21,9 @@ import type { ThemePreset } from "@/lib/theme/tokens";
 //
 // The logo is the one the app would show: the bar picks it by its own color
 // (bar-logo.ts) and the login by its mode, each with the other when one is
-// missing, and with none both keep Scalia's mark. BrandMark draws the pair by
-// the page's mode, so it is given only the one that applies.
+// missing, and with none both keep Scalia's mark, but for step 1's palettes,
+// which draw a line. BrandMark draws the pair by the page's mode, so it is
+// given only the one that applies.
 const s = messages.themeManager.assistant.sample;
 
 export type SampleMode = "light" | "dark";

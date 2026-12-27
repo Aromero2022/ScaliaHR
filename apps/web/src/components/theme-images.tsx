@@ -108,7 +108,7 @@ function ImageSpace({
   const statusText = useRef<HTMLParagraphElement>(null);
   const box = useRef<HTMLDivElement>(null);
   // The control a finished write gives the focus back to (WCAG 2.4.3): its own while it is there and enabled, else
-  // «Elegir», else the words of what happened (the screen is out of date: nothing here can be used until it is loaded).
+  // «Subir», else the words of what happened (the screen is out of date: nothing here can be used until it is loaded).
   const refocus = useRef<"input" | "remove" | "reload" | null>(null);
   const { label, seenIn, hint } = im.spaces[space];
   const limits = PURPOSE_LIMITS[SPACE_PURPOSE[space]];

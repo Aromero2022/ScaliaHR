@@ -108,6 +108,38 @@ describe("what is read of a logo", () => {
     expect(row([[29, 78, 216, 255], 98], [[17, 17, 17, 255], 2], [CLEAR, 10])).toMatchObject({ parts: ["#1d4ed8"] });
   });
 
+  it("takes for the main color what there is most of, though it is a tint of a darker one that is also there", () => {
+    const rgba = (hex: string) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), 255];
+    const lightGray = row([rgba("#d1d5db"), 90], [rgba("#000000"), 10], [CLEAR, 20]);
+    expect(lightGray).toMatchObject({ main: "#d1d5db", parts: ["#d1d5db", "#000000"], colors: ["#d1d5db"], gray: true });
+    expect([logoLoss("#ffffff", lightGray, null), logoLoss(CHARCOAL, lightGray, null)]).toEqual(["main", "part"]);
+    expect(offered(lightGray)[0]).toMatchObject({ id: "logo", secondary: CHARCOAL });
+    expect(row([rgba("#bfc8e0"), 90], [rgba("#1e3a8a"), 10], [CLEAR, 20]).main).toBe("#bfc8e0");
+  });
+
+  it("with so many colors that none is a main one, measures the one there is most of, and the palettes are the fixed ones", () => {
+    // The twelve of the wheel and three dark ones, the same amount of each and a little more of the yellow.
+    const wheel = [...grid([0, 110, 220]).filter((hex) => /00/.test(hex) && /dc/.test(hex)), "#5a0000", "#005a00", "#00005a"];
+    const confetti = row(...wheel.map((hex): [number[], number] => [[...[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)), 255], hex === "#dcdc00" ? 11 : 10]), [CLEAR, 20]);
+    expect(confetti).toMatchObject({ main: "#dcdc00", colors: [], gray: false });
+    expect(confetti.parts).toHaveLength(15);
+    expect(logoLoss("#ffffff", confetti, null)).toBe("main");
+    expect(brief(offered(confetti))).toEqual(FIXED);
+  });
+
+  it("white letters beside a color: the palettes are of the color, and what is measured is the white, which is most of the logo", async () => {
+    const logo = await read(await logoFile(`${LOGOS.white.slice(0, LOGOS.white.indexOf("<circle"))}<circle cx="60" cy="100" r="40" fill="#2563eb"/>${LOGOS.white.slice(LOGOS.white.indexOf("<g "))}`));
+    expect(logo).toMatchObject({ main: "#ffffff", parts: ["#ffffff", "#2563eb"], colors: ["#2563eb"], whiteGround: false });
+    for (const bar of STYLE_BARS) expect(logoLoss(bar, logo, null), bar).toBe("main");
+    for (const palettes of [offered(logo), offered(null, logo)]) {
+      expect(palettes[0]).toMatchObject({ id: "logo", primary: "#2563eb", secondary: CHARCOAL });
+      expect(palettes.flatMap(barsOf).filter((bar) => barLogoVariant(bar) === "light")).toEqual([]);
+    }
+    // White letters inside their color are that color's, however much white there is.
+    const badge = shapes(["#2563eb"]).replace("</svg>", '<rect x="30" y="25" width="340" height="50" fill="#ffffff"/></svg>');
+    expect(await read(await logoFile(badge))).toMatchObject({ main: "#2563eb", parts: ["#2563eb"] });
+  });
+
   it("tells a white ground from a white logo and from white inside a color", async () => {
     // Letters so thin that they are under 2 % of the image are still what it draws.
     const thin = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="100%" height="100%" fill="#ffffff"/><path d="M40 50H140" stroke="#b91c1c" stroke-width="4"/></svg>`;
@@ -173,6 +205,14 @@ describe("the palettes (the user's rules)", () => {
     // Navy is not seen on a dark bar; its white version is.
     const white = { ...UNREAD, main: "#ffffff", parts: ["#ffffff"] };
     expect(brief(offered(plain("#0b1f4b"), white))).toEqual([["logo", "#0b1f4b", null], ["bar", "#0b1f4b", "#040c1e"], ["neutral", "#0b1f4b", CHARCOAL]]);
+  });
+
+  it("a logo that could not be read counts as none: the bars are measured with the other one", () => {
+    for (const color of ["#0b1f4b", "#facc15"]) {
+      expect(offered(plain(color), UNREAD)).toEqual(offered(plain(color)));
+      expect(offered(UNREAD, plain(color))).toEqual(offered(null, plain(color)));
+    }
+    expect(brief(offered(UNREAD, UNREAD))).toEqual(FIXED);
   });
 
   it("none with the logos in each other's place, where no bar shows them (the user's answer 3 of 2026-12-27)", () => {

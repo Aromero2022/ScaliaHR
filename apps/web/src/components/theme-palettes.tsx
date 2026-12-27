@@ -54,7 +54,7 @@ function useLogoColors(logo: LogoCopy | null): LogoColors | null | undefined {
   return read !== null && read.copy === copy ? read.colors : undefined;
 }
 
-export interface PaletteChoice {
+interface PaletteChoice {
   options: readonly Option[];
   checked: OptionId;
   /** What was read of the logos, and its palettes; null until the first reading ends. */
@@ -133,7 +133,9 @@ export function ThemePalettes({
   );
   return (
     <fieldset aria-describedby="assistant-colors-seen" className="space-y-3">
-      <legend className="text-sm font-semibold text-fg">{c.heading}</legend>
+      <legend>
+        <h3 className="text-sm font-semibold text-fg">{c.heading}</h3>
+      </legend>
       <p id="assistant-colors-seen" className="text-xs text-fg-subtle">
         <SeenIn>{c.seenIn}</SeenIn>
       </p>
@@ -169,7 +171,8 @@ export function ThemePalettes({
   );
 }
 
-const SWATCH = "h-5 w-5 shrink-0 rounded-sm border border-line";
+// Forced colors would paint both samples alike.
+const SWATCH = "h-5 w-5 shrink-0 rounded-sm border border-line forced-color-adjust-none";
 
 /** What the logo says of the colors offered, and of the bar of the ones chosen. */
 function LogoNotes({ read: { light, dark, palettes }, bar }: { read: NonNullable<PaletteChoice["read"]>; bar: string }) {
@@ -178,9 +181,13 @@ function LogoNotes({ read: { light, dark, palettes }, bar }: { read: NonNullable
   const moved = new Map(palettes.flatMap(({ from, primary }) => (from !== null && from !== primary ? [[from, primary]] : [])));
   const loss = logoLoss(bar, light, dark);
   const darkBar = barLogoVariant(bar) === "dark";
+  const fromLogo = palettes.some(({ from }) => from !== null);
   return (
     <>
-      {palettes.some(({ from }) => from !== null) ? <p className="sr-only">{c.fromLogo}</p> : <p>{c.notFromLogo}</p>}
+      {/* A new node for new palettes, and below for another bar: the same words again are announced again. */}
+      <p key={palettes.map(({ primary, secondary }) => `${primary} ${secondary}`).join()} className={fromLogo ? "sr-only" : undefined}>
+        {fromLogo ? c.fromLogo : c.notFromLogo}
+      </p>
       {moved.size > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <p>{c.moved(moved.size)}</p>
@@ -191,7 +198,11 @@ function LogoNotes({ read: { light, dark, palettes }, bar }: { read: NonNullable
           ))}
         </div>
       )}
-      {loss && <p className="text-warning-fg">{c.loss[loss](darkBar ? (dark ? "another" : "add") : "none")}</p>}
+      {loss && (
+        <p key={`${loss} ${bar}`} className="text-warning-fg">
+          {c.loss[loss](darkBar ? (dark ? "another" : "add") : "none")}
+        </p>
+      )}
     </>
   );
 }

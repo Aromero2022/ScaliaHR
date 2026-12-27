@@ -29,7 +29,8 @@ import type { ThemePreset } from "@/lib/theme/tokens";
 //
 // It writes the company's one draft with «Tema»'s own actions, so every rule
 // is the server's and the database's. Each «Siguiente» saves what changed and
-// keeps the draft the save answers; an image saves itself (theme-images.tsx).
+// keeps the draft the save answers, but for a color that falls short, which
+// waits for step 2; an image saves itself (theme-images.tsx).
 // Leaving keeps the draft, unpublished, and the assistant always starts again
 // at step 1 with what was saved. «Atrás» saves nothing and loses nothing.
 //
@@ -41,8 +42,9 @@ import type { ThemePreset } from "@/lib/theme/tokens";
 // A refusal because the screen is out of date, or a write whose answer was
 // lost, offers «Cargar la versión vigente» and blocks every write until then,
 // as in «Tema». Publishing says which version the screen saw published, so
-// another person's publication is refused, not replaced. The logos and backgrounds of the pictures are read once, while
-// their signed links are fresh, since step 3 may open many minutes later.
+// another person's publication is refused, not replaced. The logos and
+// backgrounds of the pictures are read once, while their signed links are
+// fresh, since step 3 may open many minutes later.
 const t = messages.themeManager;
 const a = t.assistant;
 
@@ -367,7 +369,7 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
           {step === "review" && !publishable && <p className="text-sm text-fg">{a.review.noChanges}</p>}
           {step === "review" && barLogoMissing && <p className="text-sm text-warning-fg">{t.images.barLogoFallback(barLogoMissing)}</p>}
           {step !== "logo" && form.presetId === "glass" && glassFailed && <p className="text-sm text-fg-muted">{t.previewGlassFailed}</p>}
-          {step !== "logo" && pictureFailed && <p className="text-sm text-fg-muted">{a.imagesFailed}</p>}
+          {pictureFailed && <p className="text-sm text-fg-muted">{a.imagesFailed}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

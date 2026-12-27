@@ -2232,6 +2232,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       await fileInput(page, "favicon").setInputFiles(jpegFile(await bands(1800, 600, "jpeg")));
       const dialog = crop(page, "favicon");
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByText(im.crop.intro)).toHaveText(`${im.crop.intro} ${im.crop.shapes.square}`);
       await expect(dialog.getByRole("img", { name: "La imagen que vas a recortar", exact: true })).toBeVisible();
       // It is not square: the whole image is not offered.
       await expect(dialog.getByRole("button", { name: "Usar la imagen completa" })).toHaveCount(0);
@@ -2289,6 +2290,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       await fileInput(page, "logo_light").setInputFiles(pngFile(await bands(900, 300, "png")));
       const dialog = crop(page, "logo_light");
       await expect(result(page, "logo_light")).toHaveText("Medida final: 900 × 300 px. Lo máximo en este espacio es 2000 × 2000 px.");
+      await expect(dialog.getByText(im.crop.intro)).toHaveText(im.crop.intro);
       const stage = (await dialog.locator("[data-crop-stage]").boundingBox())!;
       const scale = 900 / stage.width;
       const drag = async (from: Locator, dx: number, dy: number) => {
@@ -2318,6 +2320,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       // The login's background starts as wide as the photo, with a screen's shape, and is stored so.
       await fileInput(page, "login_background").setInputFiles(jpegFile(await bands(1600, 1200, "jpeg")));
       await expect(result(page, "login_background")).toHaveText("Medida final: 1600 × 900 px. Lo máximo en este espacio es 3840 × 2160 px.");
+      await expect(crop(page, "login_background").getByText(im.crop.intro)).toHaveText(`${im.crop.intro} ${im.crop.shapes.screen}`);
       await crop(page, "login_background").getByRole("button", { name: "Usar este recorte", exact: true }).click();
       await expect(status(page, "login_background")).toHaveText(/^Guardamos el fondo del inicio de sesión en el borrador \d+\.$/, { timeout: 30_000 });
       expect(await stored(page, "login_background")).toMatchObject({ format: "webp", width: 1600, height: 900 });

@@ -248,6 +248,26 @@ describe("what the logo says of the colors", () => {
     expect(swatches()).toHaveLength(4);
   });
 
+  it("is written again, so it is announced again, when the palettes or the bar change and the words do not", async () => {
+    actions.removeImage.mockResolvedValue({ success: true, data: { message: "Quitamos.", draft: DRAFT, image: null } });
+    // The one for light backgrounds goes, and the palettes are the ones of the other.
+    await open({ light: NAVY, dark: logo(["#38bdf8", "#facc15"]) });
+    const line = (text: string) => [...colors().querySelectorAll('[aria-live="polite"] p')].find((p) => p.textContent === text);
+    const before = line(c.fromLogo)!;
+    await press(`Quitar: ${t.images.spaces.logo_light.label}`);
+    await vi.waitFor(() => expect(offered()).toContain("Dos colores"));
+    expect(line(c.fromLogo)).toBeDefined();
+    expect(line(c.fromLogo)).not.toBe(before);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await open({ light: logo(["#f97316"], { parts: ["#f97316", "#111111"] }) });
+    await pick("Color del logo");
+    const lost = line(c.loss.part("add"))!;
+    await pick("Barra de color");
+    expect(line(c.loss.part("add"))).toBeDefined();
+    expect(line(c.loss.part("add"))).not.toBe(lost);
+  });
+
   it("nothing when no color moved and the logo is seen", async () => {
     await open({ light: NAVY });
     expect(said()).toEqual([c.fromLogo]);

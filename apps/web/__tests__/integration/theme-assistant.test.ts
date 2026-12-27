@@ -66,6 +66,8 @@ const actions = await import("@/app/(protected)/admin-center/theme/actions");
 const { ThemeAssistant } = await import("@/components/theme-assistant");
 const { ThemeManager } = await import("@/components/theme-manager");
 const { messages } = await import("@/lib/i18n/es-MX");
+const { brandProblems, NO_BRAND, suggestPrimary } = await import("@/lib/theme/brand");
+const { withGlassVariant } = await import("@/lib/theme/glass-variant");
 const { logoPalettes } = await import("@/lib/theme/logo-palettes");
 const { PRESETS } = await import("@/lib/theme/presets");
 const { PRESET_IDS } = await import("@/lib/theme/tokens");
@@ -437,8 +439,11 @@ describe("the assistant's course (D18, PR 7g-3)", () => {
     expect(await actions.resetThemeAction({ publishedId: seen })).toMatchObject({ success: true });
     signIn(a, editorA);
     expect(await actions.publishThemeAction({ ...stampOf(last), publishedId: seen })).toEqual(refused);
-    // With the page loaded again, which shows none published.
+    // With the page loaded again, which shows none published; «Tema» neither, and it has versions to restore: its
+    // question then says nothing of the one in use (ui/theme-assistant.test.ts).
     expect((await assistant()).published).toBeNull();
+    const manager = propsOf(await ThemePage(), ThemeManager)!;
+    expect([manager.published, manager.history.map(({ status }) => status)]).toEqual([null, ["retired", "retired"]]);
     expect(await actions.publishThemeAction({ ...stampOf(last), publishedId: null })).toMatchObject({ success: true });
   });
 
@@ -494,6 +499,16 @@ describe("the assistant's course (D18, PR 7g-3)", () => {
       [PRESET_IDS, primaries],
     );
     expect(rows).toEqual([]);
+    // With «Intenso» the server and the function agree on which pass, and take what «Aplicar sugerencia» gives for the others.
+    const intense = withGlassVariant(PRESETS.glass, "intense");
+    const low = primaries.filter((primary) => brandProblems(intense, { ...NO_BRAND, primary }).length > 0);
+    expect(low.length).toBeGreaterThan(0);
+    const suggested = low.map((primary) => suggestPrimary(intense, primary)!);
+    const okIn = async (colors: string[]) =>
+      (await db.query("SELECT color FROM unnest($1::text[]) color WHERE public.theme_primary_ok('glass', 'intense', color)", [colors])).rows.map(({ color }) => color as string);
+    expect(await okIn(low)).toEqual([]);
+    expect((await okIn(primaries)).sort()).toEqual(primaries.filter((primary) => !low.includes(primary)).sort());
+    expect((await okIn(suggested)).sort()).toEqual([...suggested].sort());
     // Yellow, orange, sky and navy, and the fixed ones, through the assistant's own action.
     let draft: Awaited<ReturnType<typeof save>> | null = null;
     const some = [...["#facc15", "#f97316", "#38bdf8", "#0b1f4b"].flatMap(palettesOf), ...logoPalettes(styles, null, null)];

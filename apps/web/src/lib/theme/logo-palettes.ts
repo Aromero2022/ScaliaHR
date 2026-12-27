@@ -36,7 +36,7 @@ export interface LogoPalette {
 
 /** What the pixels of a logo say of it. */
 export interface LogoColors {
-  /** What most of it is drawn with, black and gray too; white when it is all white; null when nothing could be read. */
+  /** What most of it is drawn with, black, gray and white too; null when nothing could be read. */
   main: string | null;
   /** Every color with a part of it to lose sight of, the main one included. */
   parts: readonly string[];
@@ -52,7 +52,7 @@ export interface LogoColors {
 export const UNREAD: LogoColors = { main: null, parts: [], colors: [], gray: false, whiteGround: false };
 
 type Rgb = readonly [number, number, number];
-const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
+const rgbOf = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 const hexOf = (rgb: Rgb) => `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 const isGray = (hex: string) => Math.max(...rgbOf(hex)) - Math.min(...rgbOf(hex)) < 32;
 
@@ -73,13 +73,21 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
   let drawn = 0;
   let white = 0;
   let whiteEdge = 0;
+  // Along each row: how many times white meets nothing, less how many times it meets a color. White letters on their own
+  // are over 0; the white inside a shape of another color is not.
+  let bare = 0;
+  let before: "clear" | "white" | "drawn" = "clear";
   for (let i = 0, pixel = 0; i + 3 < data.length; i += 4, pixel++) {
-    // Transparency is no color.
-    if (data[i + 3]! < 128) continue;
+    const [x, y] = [pixel % width, Math.floor(pixel / width)];
+    if (x === 0) before = "clear";
     const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
-    if (r > 235 && g > 235 && b > 235) {
+    // Transparency is no color.
+    const kind = data[i + 3]! < 128 ? "clear" : r > 235 && g > 235 && b > 235 ? "white" : "drawn";
+    if (kind !== before && (kind === "white" || before === "white")) bare += kind === "drawn" || before === "drawn" ? -1 : 1;
+    before = kind;
+    if (kind === "clear") continue;
+    if (kind === "white") {
       white++;
-      const [x, y] = [pixel % width, Math.floor(pixel / width)];
       if (x === 0 || y === 0 || x === width - 1 || y === height - 1) whiteEdge++;
       continue;
     }
@@ -99,7 +107,7 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
   // Shades that a person sees as one: first the near ones, then the ones that are another toward white.
   const shades: { rgb: Rgb; n: number }[] = [];
   for (const { n, sum } of [...buckets.values()].sort((a, b) => b.n - a.n)) {
-    const rgb = sum.map((c) => Math.round(c / n)) as unknown as Rgb;
+    const rgb: Rgb = [Math.round(sum[0] / n), Math.round(sum[1] / n), Math.round(sum[2] / n)];
     const same = shades.find((shade) => shade.rgb.reduce((far, c, i) => far + Math.abs(c - rgb[i]!), 0) < 48);
     if (same) same.n += n;
     else shades.push({ rgb, n });
@@ -107,7 +115,8 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
   const found: { hex: string; rgb: Rgb; share: number }[] = [];
   const all = shades.map(({ rgb, n }) => ({ hex: hexOf(rgb), rgb, share: n / drawn })).filter(({ share }) => share >= SHARE.least);
   for (const shade of all.sort((a, b) => luminance(a.hex) - luminance(b.hex))) {
-    const base = found.find(({ rgb }) => isTint(shade.rgb, rgb));
+    // The edge of a shape is less than the shape: what there is more of is a color of its own, as light gray beside black.
+    const base = found.find((other) => shade.share <= other.share && isTint(shade.rgb, other.rgb));
     if (base) base.share += shade.share;
     else found.push(shade);
   }
@@ -115,9 +124,12 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
   const seen = (least: number) => found.filter(({ share }) => share >= least).map(({ hex }) => hex);
   const main = seen(SHARE.main);
   const bright = main.filter((hex) => !isGray(hex));
+  // Like black, white makes no palette beside a color, and counts to know whether the logo is seen.
+  const mostlyWhite = !whiteGround && white > drawn && bare > 0;
   return {
-    main: main[0] ?? null,
-    parts: seen(SHARE.part),
+    // With so many colors that none is a main one, the one there is most of.
+    main: mostlyWhite ? WHITE : (found[0]?.hex ?? null),
+    parts: [...(mostlyWhite ? [WHITE] : []), ...seen(SHARE.part)],
     colors: (bright.length > 0 ? bright : main).slice(0, bright.length > 0 ? 2 : 1),
     gray: main.length > 0 && bright.length === 0,
     whiteGround,
@@ -134,10 +146,13 @@ function clearOn(bar: string, light: LogoColors | null, dark: LogoColors | null)
 }
 
 /**
- * The palettes for these logos (null: there is none), the ones of the logo first. Empty when no bar lets the logos be
- * seen, which is what happens when each one is in the other's place.
+ * The palettes for these logos (null: there is none), the ones of the logo first. A logo that could not be read counts
+ * as none: a bar is measured with the other one. Empty when no bar lets the logos be seen, which is what happens when
+ * each one is in the other's place.
  */
-export function logoPalettes(presets: readonly ThemePreset[], light: LogoColors | null, dark: LogoColors | null): LogoPalette[] {
+export function logoPalettes(presets: readonly ThemePreset[], lightLogo: LogoColors | null, darkLogo: LogoColors | null): LogoPalette[] {
+  const known = (logo: LogoColors | null) => (logo?.main ? logo : null);
+  const [light, dark] = [known(lightLogo), known(darkLogo)];
   const surfaces = [...new Set(presets.flatMap(restingLight))];
   const styleBars = [...new Set(presets.map((preset) => preset.light.colors.header))];
   const clear = (bar: string | null) => (bar === null ? styleBars : [bar]).every((color) => clearOn(color, light, dark));
@@ -155,17 +170,17 @@ export function logoPalettes(presets: readonly ThemePreset[], light: LogoColors 
     ...[0.8, 0.85, 0.9, 0.95].map((amount) => mix(color, WHITE, amount)).filter((tone) => barLogoVariant(tone) === "light"),
   ];
 
-  const logo = light ?? dark;
-  const [first, second] = logo?.colors ?? [];
+  const { colors, gray } = light ?? dark ?? UNREAD;
+  const [first, second] = colors;
   if (first !== undefined) {
     add("logo", first, [null, CHARCOAL]);
-    if (!logo!.gray) {
+    if (!gray) {
       add("bar", first, tones(first));
       if (second !== undefined) add("two", second, tones(first));
       else add("neutral", first, [CHARCOAL, LIGHT_GRAY]);
     }
   }
-  const fixed = first === undefined ? FIXED.length : logo!.gray ? 2 : 0;
+  const fixed = first === undefined ? FIXED.length : gray ? 2 : 0;
   for (const { id, primary, bar } of FIXED.slice(0, fixed)) add(id, primary, [bar, null], null);
   return palettes;
 }

@@ -48,7 +48,7 @@ export interface SaveThemeDraftInput {
 export interface PublishThemeInput extends ThemeDraftRefInput {
   /**
    * PR 7g-3: the published version the screen showed, null for none: another person's publication since then is refused,
-   * not replaced. The assistant always sends it, and «Tema» too since PR 7g-4.
+   * not replaced. The assistant always sends it, and «Tema» too since PR 7g-4; left out, nothing is compared.
    */
   publishedId?: string | null;
 }

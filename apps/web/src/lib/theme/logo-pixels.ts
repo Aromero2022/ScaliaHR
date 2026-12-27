@@ -21,7 +21,7 @@ export async function logoColorsOf(src: string): Promise<LogoColors> {
     context.drawImage(img, 0, 0, canvas.width, canvas.height);
     return readLogo(context.getImageData(0, 0, canvas.width, canvas.height));
   } catch {
-    // The screen offers the fixed palettes and says that they do not come from the logo.
+    // No color comes from it: with no other logo, the screen offers the fixed palettes and says that they are not the logo's.
     return UNREAD;
   }
 }
