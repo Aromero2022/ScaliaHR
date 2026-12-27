@@ -44,7 +44,9 @@ describe("why an image was refused (PR 7g-1)", () => {
     // The hint beside the button says the same limits.
     const { hint } = messages.themeManager.images.spaces[space];
     expect(hint).toContain(bytes);
-    expect(hint).toContain(box);
+    // PR 7g-4 (the user's answer 1 of 2026-12-27): the logos' is short, word for word; the crop says how large they are kept.
+    if (space === "logo_light" || space === "logo_dark") expect(hint).toBe("PNG, WebP, SVG o JPEG, de hasta 1 MB.");
+    else expect(hint).toContain(box);
   });
 
   it("says the favicon's smallest side, and to crop what is not square", () => {

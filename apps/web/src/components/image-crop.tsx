@@ -74,7 +74,7 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
     <Dialog open onClose={onCancel} title={c.title(messages.themeManager.images.spaces[space].label)}>
       <div className="space-y-4">
         <p className="text-sm text-fg-muted">
-          {c.intro} {c.shapes[limits.square ? "square" : ratio === null ? "whole" : "screen"]}
+          {c.intro} {limits.square ? c.shapes.square : ratio !== null && c.shapes.screen}
         </p>
         <div
           ref={stage}
@@ -122,17 +122,49 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
               least={least(Math.min(image.width, image.height))}
               most={Math.min(image.width, image.height)}
               value={area.width}
-              text={c.box(area.width, area.height)}
+              shown={c.box(area.width, area.height)}
               onChange={(side) => resize({ width: side, height: side })}
             />
           ) : (
             <>
-              <Slider label={c.width} least={least(image.width)} most={image.width} value={area.width} text={c.pixels(area.width)} onChange={(width) => resize({ width })} />
-              <Slider label={c.height} least={least(image.height)} most={image.height} value={area.height} text={c.pixels(area.height)} onChange={(height) => resize({ height })} />
+              <Slider
+                label={c.width.short}
+                name={c.width.name}
+                least={least(image.width)}
+                most={image.width}
+                value={area.width}
+                shown={c.pixels(area.width)}
+                onChange={(width) => resize({ width })}
+              />
+              <Slider
+                label={c.height.short}
+                name={c.height.name}
+                least={least(image.height)}
+                most={image.height}
+                value={area.height}
+                shown={c.pixels(area.height)}
+                onChange={(height) => resize({ height })}
+              />
             </>
           )}
-          <Slider label={c.across} least={0} most={image.width - area.width} value={area.x} text={c.fromLeft(area.x)} onChange={(x) => setArea((a) => moveArea(a, image, x, a.y))} />
-          <Slider label={c.down} least={0} most={image.height - area.height} value={area.y} text={c.fromTop(area.y)} onChange={(y) => setArea((a) => moveArea(a, image, a.x, y))} />
+          <Slider
+            label={c.across}
+            least={0}
+            most={image.width - area.width}
+            value={area.x}
+            shown={c.pixels(area.x)}
+            said={c.fromLeft(area.x)}
+            onChange={(x) => setArea((a) => moveArea(a, image, x, a.y))}
+          />
+          <Slider
+            label={c.down}
+            least={0}
+            most={image.height - area.height}
+            value={area.y}
+            shown={c.pixels(area.y)}
+            said={c.fromTop(area.y)}
+            onChange={(y) => setArea((a) => moveArea(a, image, a.x, y))}
+          />
         </div>
         <p id={resultId} className="text-sm text-fg" data-crop-result="">
           {c.result(c.box(stored.width, stored.height), c.box(limits.maxWidth, limits.maxHeight))}
@@ -155,8 +187,21 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
   );
 }
 
-/** The browser's own slider over pixels, from `least` to `most`; it says its value as `text`. With no room it cannot move. */
-function Slider({ label, least, most, value, text, onChange }: { label: string; least: number; most: number; value: number; text: string; onChange: (pixels: number) => void }) {
+interface SliderProps {
+  label: string;
+  /** Its accessible name, where `label` is a short form of it (WCAG 2.5.3: the name starts with the label). */
+  name?: string;
+  least: number;
+  most: number;
+  value: number;
+  /** Its value on the screen, and what a screen reader hears of it when that is not the same. */
+  shown: string;
+  said?: string;
+  onChange: (pixels: number) => void;
+}
+
+/** The browser's own slider over pixels, from `least` to `most`. With no room it cannot move. */
+function Slider({ label, name, least, most, value, shown, said = shown, onChange }: SliderProps) {
   const id = useId();
   const slider = sliderOf(most - least, value - least);
   return (
@@ -166,7 +211,7 @@ function Slider({ label, least, most, value, text, onChange }: { label: string; 
           {label}
         </label>
         <span aria-hidden="true" className="text-fg">
-          {text}
+          {shown}
         </span>
       </div>
       <input
@@ -176,7 +221,8 @@ function Slider({ label, least, most, value, text, onChange }: { label: string; 
         max={slider.max}
         value={slider.value}
         disabled={slider.max === 0}
-        aria-valuetext={text}
+        aria-label={name}
+        aria-valuetext={said}
         onChange={(e) => onChange(least + slider.pixelsAt(Number(e.target.value)))}
         className="mt-1 block h-11 w-full cursor-pointer accent-accent disabled:cursor-not-allowed"
       />

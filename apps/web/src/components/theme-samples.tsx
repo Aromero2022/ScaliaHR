@@ -131,7 +131,11 @@ export function StyleSample({ preset, variant, company }: { preset: ThemePreset;
           <p className={`truncate text-lg ${HEADING}`}>{company.name}</p>
           <div className="grid grid-cols-2 gap-3">
             <Figure label={s.people} value={128} pane={pane} />
-            <Figure label={s.pending} value={6} pane={pane} />
+            {/* PR 7g-4: in lines, since every word on screen is counted (the timed test of e2e/theme-wizard.spec.ts). */}
+            <Tile pane={pane} className="space-y-3 p-3">
+              <Line className="w-3/4" />
+              <Line className="w-1/2" />
+            </Tile>
           </div>
           <span className={PRIMARY}>{s.open}</span>
         </div>
