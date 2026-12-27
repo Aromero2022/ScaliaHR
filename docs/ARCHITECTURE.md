@@ -1971,13 +1971,14 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
   (`#facc15` to `#a0830d`) is said with both samples.
 - **Five minutes for a person, measured again** as in PR 7g-3, with one action
   more, choosing a palette. With the same logo as then: 2.0 s of the browser's
-  time and 275 s estimated (476 words, 11 actions). With the most text the
-  first step can show in that walk, a color that was moved and part of the logo
-  lost, which is what the suite measures from now on: 2.5 s and 294 s (518
-  words, 11 actions). The limits are still 60 and 300 s. The room comes from
-  shorter texts in «Tema», the crop and the three steps, by the user's answer
-  1: a button that says «Quitar» is still «Quitar: Logo para fondos claros» to
-  a screen reader. The session with a person is still pending.
+  time and 275 s estimated (476 words, 11 actions). With the logo the first
+  step says the most of, which is what the suite measures from now on (two
+  colors, both moved, on a white ground that shows on the dark bar chosen): 2.4
+  s and 298 s (527 words, 11 actions). The limits are still 60 and 300 s. The
+  room comes from shorter texts in «Tema», the crop and the three steps, by the
+  user's answer 1: a button that says «Quitar» is still «Quitar: Logo para
+  fondos claros» to a screen reader. The session with a person is still
+  pending.
 - **The editor of «Tema» says which version it saw published**, as the assistant
   did, so another person's publication in the meantime is refused and not
   replaced. Its question before restoring no longer says that the version in use
