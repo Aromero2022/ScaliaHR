@@ -1933,7 +1933,7 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
 
   | Palette | Primary color | Bar |
   |---|---|---|
-  | «Color del logo» | the color the logo uses most | the style's; charcoal (`#1f2937`) where the logo is under 3:1 on it |
+  | «Color del logo» | the color the logo uses most, black and gray aside | the style's; charcoal (`#1f2937`) where the logo is under 3:1 on it |
   | «Barra de color» | the same | a dark tone of it, or a light one where the logo is not seen on the dark ones |
   | «Dos colores» | the logo's second color | a tone of the first |
   | «Neutra», for a logo of one color, in place of «Dos colores» | that color | charcoal, or light gray (`#e2e8f0`) where the logo is under 3:1 on it |
@@ -1949,10 +1949,11 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
   No image leaves the browser. What is transparent is no color; a shade toward
   white joins its color, unless it is a plain area there is more of; black and
   gray beside a color make no palette, but count, as white letters do, to know
-  whether the logo is seen. In a logo so small that its letters are a pixel
-  wide, their color is the paler one they show. Only the assistant loads it,
-  and a test reads the imports of every page to say so. «Tema» keeps its own
-  suggestions (`logo-read.ts`).
+  whether the logo is seen. Letters thinner than a pixel have no pixel of their
+  full color, and are read paler than they are; pale letters under three pixels
+  wide beside a darker mark are taken for its soft edge. Only the assistant
+  loads it, and a test reads the imports of every page to say so. «Tema» keeps
+  its own suggestions (`logo-read.ts`).
 - **No bar hides the logo.** No palette has a bar where the main color of the
   logo that bar shows is under 3:1, measured in light mode. In dark mode every
   bar is dark, and what says that the logo for it is missing is the notice
@@ -1960,7 +1961,7 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
   «Dejar los colores como están» is there, and the page asks to check whether
   they are swapped.
 - **Nothing is applied by itself.** A palette fills the draft's two color
-  columns when «Siguiente» saves, by «Tema»'s action, with the server's rule and
+  columns when «Siguiente» saves, by «Tema»'s own action, with the server's rule and
   the table's CHECK as they were. A new logo changes what is offered and never
   what is chosen: colors that no option has are «Los colores que elegiste».
 - **Said and not blocked**, for the option chosen, whatever it is: the logo's
@@ -5701,12 +5702,15 @@ rule of D40.** A palette's primary color is the logo's, darkened by
 styles, so changing the style later does not make it fall short.
 
 - `theme/logo-palettes.test.ts` makes the palettes of 729 colors (nine steps of
-  each channel) and checks each of their more than 700 primary colors and 700
-  bars in the six styles, in light, dark and high contrast, and with «Panel» and
-  «Tarjetas», which paint Glass's own colors. With «Intenso» some fall short, as
-  a company's own color may: step 2 says it, and after «Aplicar sugerencia» they
-  pass, with no text of a light pane under 4.5:1. Against the local database,
-  `theme_primary_ok()` agrees on every one of them.
+  each channel) and checks each of their primary colors and each of their bars,
+  more than 700 of each, in the six styles, in light, dark and high contrast.
+  «Panel» and «Tarjetas» paint Glass's own colors, which the test asserts, so
+  Glass's check is theirs. With «Intenso» some fall short, as a company's own
+  color may: the assistant says it in its second step, and after «Aplicar
+  sugerencia» they pass, with no text of a light pane under 4.5:1.
+- `integration/theme-assistant.test.ts` puts the same primary colors to
+  `theme_primary_ok()` in the local database: it takes them all, and with
+  «Intenso» the same ones the server takes, and every suggestion.
 - Glass's background in the previews of «Tema» and of the assistant was drawn
   by the same lines in two files; it is `glass-preview-backdrop.tsx` in both.
   42 captures, before and after, are the same byte by byte.

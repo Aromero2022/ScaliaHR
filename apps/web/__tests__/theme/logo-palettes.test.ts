@@ -27,6 +27,7 @@ async function read(file: Buffer): Promise<LogoColors> {
   const data = await sharp(file).ensureAlpha().resize(width, height, { fit: "fill", kernel: "nearest" }).raw().toBuffer();
   return readLogo({ data: new Uint8ClampedArray(data), width, height });
 }
+const rgba = (hex: string, alpha = 255) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), alpha];
 /** A logo of one color, as readLogo() gives it. */
 const plain = (color: string, gray = false): LogoColors => ({ main: color, parts: [color], colors: [color], gray, whiteGround: false });
 const offered = (light: LogoColors | null, dark: LogoColors | null = null) => logoPalettes(STYLES, light, dark);
@@ -94,7 +95,6 @@ describe("what is read of a logo", () => {
   });
 
   it("takes the shades toward white for their own color, and not for another", () => {
-    const rgba = (hex: string) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), 255];
     const soft = [0.2, 0.4, 0.6, 0.8].map((amount): [number[], number] => [rgba(mix("#0b1f4b", "#ffffff", amount)), 15]);
     expect(row([rgba("#0b1f4b"), 40], ...soft, [CLEAR, 50])).toMatchObject({ main: "#0b1f4b", parts: ["#0b1f4b"], colors: ["#0b1f4b"] });
     // Sky is no tint of blue.
@@ -115,19 +115,23 @@ describe("what is read of a logo", () => {
     expect([logoLoss("#ffffff", lightGray, null), logoLoss(CHARCOAL, lightGray, null)]).toEqual(["main", "part"]);
     expect(offered(lightGray)[0]).toMatchObject({ id: "logo", secondary: CHARCOAL });
     expect((await most("#bfc8e0", "#1e3a8a")).main).toBe("#bfc8e0");
+    // With less of it than of the darker one, it is that color's.
+    expect(await read(await logoFile(shapes(["#bfc8e0", ...Array<string>(6).fill("#1e3a8a")])))).toMatchObject({ main: "#1e3a8a", parts: ["#1e3a8a"] });
   });
 
   it("and not the soft edge of strokes so thin that there is more edge than stroke", () => {
-    const rgba = (hex: string) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), 255];
-    const line = ["#ffffff", "#8ea7ec", "#1d4ed8", "#8ea7ec", "#ffffff"].flatMap(rgba);
+    const line = ["#ffffff", "#8ea7ec", "#1d4ed8", "#8ea7ec", "#ffffff"].flatMap((hex) => rgba(hex));
     const data = Array.from({ length: 12 * 40 }, () => line).flat();
     const strokes = readLogo({ data: new Uint8ClampedArray(data), width: 5 * 12, height: 40 });
     expect(strokes).toMatchObject({ main: "#1d4ed8", parts: ["#1d4ed8"], colors: ["#1d4ed8"] });
     expect(logoLoss("#ffffff", strokes, null)).toBeNull();
-    // Nor a halo so pale that it is nearly the white beside it, as a JPEG leaves.
-    const halo = ["#ffffff", "#e6f4fe", "#e6f4fe", "#1d4ed8", "#e6f4fe", "#e6f4fe", "#ffffff"].flatMap(rgba);
-    const pale = readLogo({ data: new Uint8ClampedArray(Array.from({ length: 12 * 40 }, () => halo).flat()), width: 7 * 12, height: 40 });
-    expect(pale).toMatchObject({ main: "#1d4ed8", parts: ["#1d4ed8"] });
+    // Nor a halo so pale that it is nearly the white beside it, as a JPEG leaves, or that fades into the clear.
+    for (const [halo, beside] of [["#e6f4fe", rgba("#ffffff")], ["#8ea7ec", rgba("#8ea7ec", 0)]] as const) {
+      const edge = [...rgba(halo), ...rgba(halo)];
+      const across = Array.from({ length: 12 * 40 }, () => [...beside, ...edge, ...rgba("#1d4ed8"), ...edge, ...beside]).flat();
+      const soft = readLogo({ data: new Uint8ClampedArray(across), width: 7 * 12, height: 40 });
+      expect(soft, halo).toMatchObject({ main: "#1d4ed8", parts: ["#1d4ed8"] });
+    }
   });
 
   it("with so many colors that none is a main one, measures the one there is most of, and the palettes are the fixed ones", () => {
@@ -269,7 +273,7 @@ describe("the palettes (the user's rules)", () => {
       font: null,
     }));
 
-    it("covers them all: hundreds of primary colors and of bars, which no measure mixes, and «Panel» and «Tarjetas», painted with Glass's colors", () => {
+    it("covers them all: more than 700 primary colors and as many bars, which no measure mixes, and «Panel» and «Tarjetas», painted with Glass's colors", () => {
       expect(Math.min(primaries.length, bars.length)).toBeGreaterThan(700);
       const bar = (token: string) => /header/.test(token);
       const main = (token: string) => /accent/.test(token);

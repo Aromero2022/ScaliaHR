@@ -215,8 +215,8 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       done.push(name);
       await run();
     };
-    // Its color is moved and part of it is lost on the dark bar chosen: the step says both.
-    const picture = await logoFile(LOGOS["an orange symbol with black letters"]);
+    // The logo step 1 says the most of: three palettes, two colors moved, and its white ground on the dark bar chosen.
+    const picture = await logoFile(shapes(["#facc15", "#facc15", "#38bdf8"], "#ffffff"));
 
     const started = performance.now();
     await act("abrir «Tema»", () => page.goto(TEMA));
@@ -236,7 +236,9 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     await expect(palette(page, "logo")).toBeVisible();
     await read("Paso 1", main(page));
     await act("elegir «Color del logo»", () => palette(page, "logo").check());
-    await expect(notes(page)).toContainText(a.colors.loss.part("add"));
+    await expect(palette(page, "two")).toBeVisible();
+    await expect(notes(page)).toContainText(a.colors.moved(2));
+    await expect(notes(page)).toContainText(a.colors.loss.box("add"));
     await read("Paso 1", main(page));
     await act("«Siguiente»", () => button(page, a.next).click());
     await expect(title(page, 2)).toBeFocused();
@@ -258,7 +260,7 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
 
     expect(new URL(page.url()).pathname).toBe(TEMA);
     expect(await versions()).toEqual([{ status: "published", preset_id: "soft" }]);
-    expect(await savedColors()).toEqual(["#db6513", "#1f2937"]);
+    expect(await savedColors()).toEqual(["#a0830d", "#1f2937"]);
     const total = Object.values(words).reduce((sum, n) => sum + n, 0);
     const estimatedSeconds = Math.round((total / 130) * 60 + done.length * 5);
     const measured = { realSeconds, estimatedSeconds, words, totalWords: total, actions: done };
