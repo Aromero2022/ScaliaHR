@@ -1,12 +1,12 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import { GlassPreviewBackdrop } from "@/components/glass-preview-backdrop";
 import { BrandMark as LoginMark, LoginBackground } from "@/components/login-brand";
 import { BrandMark as BarMark } from "@/components/navigation/brand-mark";
 import { messages } from "@/lib/i18n/es-MX";
 import type { BarBrand } from "@/lib/theme/bar-brand-view";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
-import { cssUrl } from "@/lib/theme/css-url";
 import { type GlassVariant, paintedColors } from "@/lib/theme/glass-variant";
 import { sampleStyle } from "@/lib/theme/preview-style";
 import type { ThemePreset } from "@/lib/theme/tokens";
@@ -21,8 +21,9 @@ import type { ThemePreset } from "@/lib/theme/tokens";
 //
 // The logo is the one the app would show: the bar picks it by its own color
 // (bar-logo.ts) and the login by its mode, each with the other when one is
-// missing, and with none both keep Scalia's mark. BrandMark draws the pair by
-// the page's mode, so it is given only the one that applies.
+// missing, and with none both keep Scalia's mark, but for step 1's palettes,
+// which draw a line. BrandMark draws the pair by the page's mode, so it is
+// given only the one that applies.
 const s = messages.themeManager.assistant.sample;
 
 export type SampleMode = "light" | "dark";
@@ -36,6 +37,7 @@ export interface SampleCompany extends BarBrand {
 
 /** Each picture's own size, in rem: the screen is drawn at it and then shrunk to its box. */
 const CARD = { width: 20, height: 16 };
+const PALETTE = { width: 16, height: 7 };
 const SCREENS: Record<SampleDevice, { width: number; height: number }> = { computer: { width: 44, height: 28 }, phone: { width: 22, height: 36 } };
 
 /** A screen shrunk to the width it is given, as a photo of it would be: it never makes the page scroll sideways. */
@@ -55,37 +57,22 @@ function Picture({ size, style, children }: { size: { width: number; height: num
 /** The logo for this ground, or the other one when it is missing. */
 const logoFor = (company: SampleCompany, ground: SampleMode) => (ground === "dark" ? (company.dark ?? company.light) : (company.light ?? company.dark));
 
-function Bar({ company, header, children }: { company: SampleCompany; header: string; children?: ReactNode }) {
+/** `wordless`: without a logo, a line in place of Scalia's name. */
+function Bar({ company, header, wordless = false, children }: { company: SampleCompany; header: string; wordless?: boolean; children?: ReactNode }) {
   const logo = logoFor(company, barLogoVariant(header));
   return (
     <div className="flex h-(--app-header-height) shrink-0 items-center gap-3 border-b border-line bg-header px-4 text-on-header">
-      <BarMark brand={logo && { name: company.name, light: logo, dark: null }} />
+      {wordless && !logo ? <div className="h-2.5 w-24 rounded-full bg-on-header" /> : <BarMark brand={logo && { name: company.name, light: logo, dark: null }} />}
       {children}
     </div>
   );
 }
 
-/**
- * What lies under the bar, on Glass's layer when the style is Glass (globals.css, [data-glass-preview]), as the editor's
- * preview draws it: the veil over the image or the gradient, and with «Panel» the pane under everything.
- */
+/** What lies under the bar, on Glass's layer when the style is Glass (globals.css, [data-glass-preview]), as the editor's preview draws it. */
 function Ground({ glass, className, children }: { glass: { photo: string | null; variant: GlassVariant } | null; className: string; children: ReactNode }) {
-  const photo = glass?.photo ? ({ "--glass-photo": cssUrl(glass.photo) } as CSSProperties) : undefined;
   return (
     <div data-glass-preview={glass ? "" : undefined} data-glass-preview-variant={glass?.variant} className={`relative min-h-0 flex-1 ${className}`}>
-      {glass && (
-        <div data-glass-preview-backdrop>
-          <div data-glass-preview-image style={photo} />
-          <div data-glass-preview-veil />
-          {glass.variant === "panel" && (
-            <div data-glass-preview-frost>
-              <div data-glass-preview-image style={photo} />
-              <div data-glass-preview-veil />
-              <div data-glass-preview-pane />
-            </div>
-          )}
-        </div>
-      )}
+      {glass && <GlassPreviewBackdrop {...glass} />}
       {children}
     </div>
   );
@@ -121,6 +108,19 @@ function glassOf(preset: ThemePreset, variant: GlassVariant, company: SampleComp
   return { glass, pane: glass !== null && variant !== "panel" };
 }
 
+/** Step 1 (PR 7g-4): the bar with the company's logo and the main button, in light mode, as a palette's card. Without a word of its own. */
+export function PaletteSample({ preset, company }: { preset: ThemePreset; company: SampleCompany }) {
+  return (
+    <Picture size={PALETTE} style={sampleStyle(preset, "light")}>
+      <Bar company={company} header={paintedColors(preset, "light").header} wordless />
+      <div className="flex flex-1 items-center gap-3 px-4">
+        <div className="h-7 w-20 shrink-0 rounded-lg bg-accent" />
+        <Line className="w-full" />
+      </div>
+    </Picture>
+  );
+}
+
 /** Step 2: a style in light mode, as its card. */
 export function StyleSample({ preset, variant, company }: { preset: ThemePreset; variant: GlassVariant; company: SampleCompany }) {
   const { glass, pane } = glassOf(preset, variant, company);
@@ -132,7 +132,11 @@ export function StyleSample({ preset, variant, company }: { preset: ThemePreset;
           <p className={`truncate text-lg ${HEADING}`}>{company.name}</p>
           <div className="grid grid-cols-2 gap-3">
             <Figure label={s.people} value={128} pane={pane} />
-            <Figure label={s.pending} value={6} pane={pane} />
+            {/* PR 7g-4: in lines, since every word on screen is counted (the timed test of e2e/theme-wizard.spec.ts). */}
+            <Tile pane={pane} className="space-y-3 p-3">
+              <Line className="w-3/4" />
+              <Line className="w-1/2" />
+            </Tile>
           </div>
           <span className={PRIMARY}>{s.open}</span>
         </div>

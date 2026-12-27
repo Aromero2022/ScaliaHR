@@ -108,7 +108,7 @@ function ImageSpace({
   const statusText = useRef<HTMLParagraphElement>(null);
   const box = useRef<HTMLDivElement>(null);
   // The control a finished write gives the focus back to (WCAG 2.4.3): its own while it is there and enabled, else
-  // «Elegir», else the words of what happened (the screen is out of date: nothing here can be used until it is loaded).
+  // «Subir», else the words of what happened (the screen is out of date: nothing here can be used until it is loaded).
   const refocus = useRef<"input" | "remove" | "reload" | null>(null);
   const { label, seenIn, hint } = im.spaces[space];
   const limits = PURPOSE_LIMITS[SPACE_PURPOSE[space]];
@@ -251,10 +251,11 @@ function ImageSpace({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative inline-flex min-h-11 cursor-pointer items-center rounded-md border border-control bg-surface px-3 text-sm font-medium text-fg focus-within:ring-2 focus-within:ring-focus has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
-          {im.choose(label)}
+          {im.chooseShort}
           <input
             ref={input}
             type="file"
+            aria-label={im.choose(label)}
             accept="image/png,image/webp,image/svg+xml,image/jpeg"
             className="sr-only"
             disabled={disabled}
@@ -266,8 +267,15 @@ function ImageSpace({
           />
         </label>
         {image && (
-          <Button ref={removeButton} variant="secondary" disabled={disabled} loading={working && status?.text === im.removing} onClick={() => void drop()}>
-            {im.remove(label)}
+          <Button
+            ref={removeButton}
+            variant="secondary"
+            aria-label={im.remove(label)}
+            disabled={disabled}
+            loading={working && status?.text === im.removing}
+            onClick={() => void drop()}
+          >
+            {im.removeShort}
           </Button>
         )}
       </div>

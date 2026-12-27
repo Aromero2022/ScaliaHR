@@ -11,7 +11,8 @@ export type ThemeDialogState = { kind: "publish" } | { kind: "reset" } | { kind:
 
 /**
  * The confirmations of «Tema» (PR 7c, 7d), which its assistant asks too (their own module since PR 7g-3). `replaces`:
- * a published version is in use, so publishing retires it; without one the dialog does not say so (PR 7g-3).
+ * a published version is in use, so publishing or restoring retires it; without one the dialog does not say so (PR
+ * 7g-3 and 7g-4).
  * `children`: what publishing changes besides what the screen shows.
  */
 export function ThemeConfirmDialog({
@@ -35,7 +36,7 @@ export function ThemeConfirmDialog({
   const view = state ?? shown;
   const text =
     view?.kind === "restore"
-      ? { ...t.restoreDialog, title: t.restoreDialog.title(view.version) }
+      ? { ...t.restoreDialog, title: t.restoreDialog.title(view.version), body: replaces ? t.restoreDialog.body : t.restoreDialog.firstBody }
       : view?.kind === "reset"
         ? t.resetDialog
         : view?.kind === "discard"

@@ -1,9 +1,12 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { GlassPreviewBackdrop } from "@/components/glass-preview-backdrop";
 import { contrastPairs, contrastRatio, luminance } from "@/lib/theme/contrast";
 import { themeCss } from "@/lib/theme/css";
-import { GLASS_LAYER, GLASS_VARIANTS, paintedColors, paneEnds, withGlassVariant } from "@/lib/theme/glass-variant";
+import { GLASS_LAYER, GLASS_VARIANTS, type GlassVariant, paintedColors, paneEnds, withGlassVariant } from "@/lib/theme/glass-variant";
 import { glass } from "@/lib/theme/presets/glass";
 import { type ColorSet, SURFACE_TOKENS } from "@/lib/theme/tokens";
 
@@ -314,9 +317,28 @@ describe("Glass in the editor's preview (D18, D40, PR 7f-2)", () => {
     expect(editor).toMatch(/key: "more-dark",[^}]*glass: false,\s*\}/);
     expect(editor).toMatch(/<PreviewSample style=\{mode\.style\} glass=\{mode\.glass \? \{ photo: glassPhoto, variant: form\.glassVariant \} : null\} \/>/);
     expect(editor).toMatch(/data-glass-preview=\{glass === null \? undefined : ""\}/);
-    expect(editor).toMatch(/\{glass !== null && \(\s*<div data-glass-preview-backdrop>/);
+    expect(editor).toMatch(/\{glass !== null && <GlassPreviewBackdrop \{\.\.\.glass\} \/>\}/);
     // The sample is inert and its figure is hidden from assistive technology: the layer adds nothing to read.
     expect(editor).toMatch(/<figure key=\{mode\.key\} aria-hidden="true"/);
+  });
+
+  it("is written in one place, which the editor and the assistant's pictures draw only with Glass (PR 7g-4)", () => {
+    const components = path.resolve(__dirname, "../../src/components");
+    const files = readdirSync(components, { recursive: true, encoding: "utf-8" }).filter((file) => file.endsWith(".tsx"));
+    const having = (text: string) => files.filter((file) => readFileSync(path.join(components, file), "utf-8").includes(text)).sort();
+    for (const box of ["backdrop", "image", "veil", "frost", "pane"]) expect(having(`<div data-glass-preview-${box}`), box).toEqual(["glass-preview-backdrop.tsx"]);
+    expect(having("<GlassPreviewBackdrop")).toEqual(["theme-manager.tsx", "theme-samples.tsx"]);
+    expect(readFileSync(path.join(components, "theme-samples.tsx"), "utf-8")).toMatch(/\{glass && <GlassPreviewBackdrop \{\.\.\.glass\} \/>\}/);
+
+    const drawn = (photo: string | null, variant: GlassVariant) => renderToStaticMarkup(createElement(GlassPreviewBackdrop, { photo, variant }));
+    const image = (style = "") => `<div data-glass-preview-image="true"${style}></div>`;
+    const veil = '<div data-glass-preview-veil="true"></div>';
+    const photo = ' style="--glass-photo:url(&quot;blob:imagen&quot;)"';
+    const frost = (style = "") => `<div data-glass-preview-frost="true">${image(style)}${veil}<div data-glass-preview-pane="true"></div></div>`;
+    const box = (inside: string) => `<div data-glass-preview-backdrop="true">${inside}</div>`;
+    expect(drawn(null, "panel")).toBe(box(image() + veil + frost()));
+    expect(drawn("blob:imagen", "panel"), "the image lies behind the pane too, blurred").toBe(box(image(photo) + veil + frost(photo)));
+    for (const variant of ["cards", "intense"] as const) expect(drawn("blob:imagen", variant), variant).toBe(box(image(photo) + veil));
   });
 });
 

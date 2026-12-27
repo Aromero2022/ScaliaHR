@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { GlassVariantChoice, PrimaryProblem, THEME_CHECK as CHECK, THEME_OPTION as OPTION, THEME_RADIO as RADIO } from "@/components/theme-choices";
+import { GlassPreviewBackdrop } from "@/components/glass-preview-backdrop";
 import { ThemeConfirmDialog, type ThemeDialogState } from "@/components/theme-confirm";
 import { ThemeImages } from "@/components/theme-images";
 import { useGlassPhoto } from "@/components/use-glass-photo";
@@ -23,7 +24,6 @@ import {
   usableBrand,
 } from "@/lib/theme/brand";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
-import { cssUrl } from "@/lib/theme/css-url";
 import { type GlassVariant, paintedColors, withGlassVariant } from "@/lib/theme/glass-variant";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
 import { logoSuggestions } from "@/lib/theme/logo-colors";
@@ -190,7 +190,8 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   const primaryTextBad = primaryText.trim() !== "" && !isBrandHex(normalizeHex(primaryText));
   const secondaryTextBad = secondaryText.trim() !== "" && !isBrandHex(normalizeHex(secondaryText));
   // Anything marked blocks saving and publishing (the user's answers 2 and 4); so does a screen out of date (PR 7e-1).
-  const blocked = problems.length > 0 || primaryTextBad || secondaryTextBad || stale;
+  const marked = problems.length > 0 || primaryTextBad || secondaryTextBad;
+  const blocked = marked || stale;
   const changed = !sameForm(form, saved);
   // Without a draft there is nothing to publish until a save (or an image, PR 7e-1) starts one.
   const dirty = stamp !== null && changed;
@@ -359,7 +360,9 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
     });
   }
 
-  const note = blocked ? "theme-brand-blocked" : dirty ? "theme-unsaved" : undefined;
+  // PR 7g-4: a screen out of date is explained by its own alert, not as a color to correct.
+  const why = marked ? "theme-brand-blocked" : stale && error ? "theme-error" : undefined;
+  const note = why ?? (!blocked && dirty ? "theme-unsaved" : undefined);
 
   return (
     <div className="space-y-6">
@@ -584,7 +587,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
               loading={pending === "save"}
               disabled={busy}
               aria-disabled={blocked || undefined}
-              aria-describedby={blocked ? "theme-brand-blocked" : undefined}
+              aria-describedby={why}
               className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               onClick={() => {
                 if (blocked) return;
@@ -619,7 +622,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
                 {t.discardDraft}
               </Button>
             )}
-            {blocked && (
+            {marked && (
               <p id="theme-brand-blocked" className="basis-full text-sm text-fg-muted">
                 {t.brandBlocked}
               </p>
@@ -664,7 +667,8 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
         onClose={() => setDialog(null)}
         onConfirm={(state) => {
           if (state.kind === "publish" && stamp) {
-            void run("publish", () => actions.publish({ id: stamp.id, updatedAt: stamp.updatedAt }));
+            // PR 7g-4: with the version the screen shows as published, so another person's is refused, not replaced.
+            void run("publish", () => actions.publish({ id: stamp.id, updatedAt: stamp.updatedAt, publishedId: published?.id ?? null }));
           } else if (state.kind === "discard" && stamp) {
             void run("discard", () => actions.discard({ id: stamp.id, updatedAt: stamp.updatedAt }));
           } else if (state.kind === "restore") {
@@ -768,7 +772,6 @@ function ColorChoice({
  */
 function PreviewSample({ style, glass }: { style: CSSProperties; glass: { photo: string | null; variant: GlassVariant } | null }) {
   const s = t.previewSample;
-  const photo = glass === null || glass.photo === null ? undefined : ({ "--glass-photo": cssUrl(glass.photo) } as CSSProperties);
   const cards = glass !== null && glass.variant !== "panel";
   const title = <p className="text-sm font-semibold text-fg [font-family:var(--theme-font-heading)]">{s.title}</p>;
   const body = (
@@ -792,19 +795,7 @@ function PreviewSample({ style, glass }: { style: CSSProperties; glass: { photo:
         <span className="rounded-md border border-header-control px-2 py-0.5 text-xs">⌘K</span>
       </div>
       <div className={cards ? "relative bg-canvas" : "relative bg-surface"}>
-        {glass !== null && (
-          <div data-glass-preview-backdrop>
-            <div data-glass-preview-image style={photo} />
-            <div data-glass-preview-veil />
-            {!cards && (
-              <div data-glass-preview-frost>
-                <div data-glass-preview-image style={photo} />
-                <div data-glass-preview-veil />
-                <div data-glass-preview-pane />
-              </div>
-            )}
-          </div>
-        )}
+        {glass !== null && <GlassPreviewBackdrop {...glass} />}
         {/* After the layer and positioned, so it paints over it; with «Panel», inside the pane (0.5rem in). */}
         {cards ? (
           <div className="relative space-y-5 p-5">

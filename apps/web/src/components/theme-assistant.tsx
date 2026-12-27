@@ -7,6 +7,7 @@ import { GlassVariantChoice, PrimaryProblem, THEME_CHECK, THEME_OPTION, THEME_RA
 import { ThemeConfirmDialog, type ThemeDialogState } from "@/components/theme-confirm";
 import { ThemeImages } from "@/components/theme-images";
 import type { ThemeActions } from "@/components/theme-manager";
+import { ThemePalettes, usePaletteChoice } from "@/components/theme-palettes";
 import { AppSample, LoginSample, type SampleCompany, type SampleDevice, type SampleMode, StyleSample } from "@/components/theme-samples";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { useGlassPhoto } from "@/components/use-glass-photo";
@@ -23,23 +24,27 @@ import type { ThemePreset } from "@/lib/theme/tokens";
 
 // D18, D40 (Phase 11, PR 7g-3, the user's answers of 2026-12-25 and
 // 2026-12-26): the assistant of «Tema», three steps for a person without
-// technical experience: the logo, the style, and a review that publishes.
+// technical experience: the logo, with its colors, the style, and a review
+// that publishes.
 //
 // It writes the company's one draft with «Tema»'s own actions, so every rule
 // is the server's and the database's. Each «Siguiente» saves what changed and
-// keeps the draft the save answers; an image saves itself (theme-images.tsx).
+// keeps the draft the save answers, but for a color that falls short, which
+// waits for step 2; an image saves itself (theme-images.tsx).
 // Leaving keeps the draft, unpublished, and the assistant always starts again
 // at step 1 with what was saved. «Atrás» saves nothing and loses nothing.
 //
-// The colors stay as they are (the palettes of the logo are PR 7g-4). A
-// company's own color may still fall short with another style: said in step 2,
-// with «Aplicar sugerencia», and it blocks «Siguiente» there, as in «Tema».
+// The colors stay as they are until a palette is picked (PR 7g-4,
+// theme-palettes.tsx). A company's own color, or a palette's with «Intenso»,
+// may still fall short with another style: said in step 2, with «Aplicar
+// sugerencia», and it blocks «Siguiente» there, as in «Tema».
 //
 // A refusal because the screen is out of date, or a write whose answer was
 // lost, offers «Cargar la versión vigente» and blocks every write until then,
 // as in «Tema». Publishing says which version the screen saw published, so
-// another person's publication is refused, not replaced. The logos and backgrounds of the pictures are read once, while
-// their signed links are fresh, since step 3 may open many minutes later.
+// another person's publication is refused, not replaced. The logos and
+// backgrounds of the pictures are read once, while their signed links are
+// fresh, since step 3 may open many minutes later.
 const t = messages.themeManager;
 const a = t.assistant;
 
@@ -69,6 +74,8 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
   const [published] = useState(shownPublished);
   const [saved, setSaved] = useState(() => formOf(draft ?? published));
   const [form, setForm] = useState(saved);
+  /** «Dejar los colores como están»: the ones there were when the screen opened, whatever is saved later. */
+  const [opening] = useState(saved);
   const [stamp, setStamp] = useState<ThemeDraftStamp | null>(draft && { id: draft.id, updatedAt: draft.updatedAt, version: draft.version });
   const [images, setImages] = useState(shownImages);
   const [darkLogo, setDarkLogo] = useState(shownImages.logo_dark !== null);
@@ -118,6 +125,7 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
     logo_light: images.logo_light && lightLogo && { ...images.logo_light, url: lightLogo.src },
     logo_dark: images.logo_dark && darkLogoShown && { ...images.logo_dark, url: darkLogoShown.src },
   };
+  const palettes = usePaletteChoice({ presets, light: lightLogo, dark: darkLogoShown, opening, form, onPick: (colors) => setForm((f) => ({ ...f, ...colors })) });
   const pictureFailed = [lightLogo, darkLogoShown, step === "review" && form.loginBrand ? loginBackground : null].some((image) => image?.failed);
   // With one logo only, the bar uses it where its color asks for the other: said in either mode, as «Tema» does.
   const barLogoMissing =
@@ -255,7 +263,14 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
                 {a.logo.addDark}
               </Button>
             )}
-            <p className="text-sm text-fg-muted">{a.logo.colors}</p>
+            <ThemePalettes
+              choice={palettes}
+              preset={presets.find((p) => p.id === form.presetId) ?? presets[0]!}
+              font={form.font}
+              bar={paintedColors(look, "light").header}
+              company={pictured}
+              disabled={busy}
+            />
           </>
         )}
 
@@ -354,7 +369,7 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
           {step === "review" && !publishable && <p className="text-sm text-fg">{a.review.noChanges}</p>}
           {step === "review" && barLogoMissing && <p className="text-sm text-warning-fg">{t.images.barLogoFallback(barLogoMissing)}</p>}
           {step !== "logo" && form.presetId === "glass" && glassFailed && <p className="text-sm text-fg-muted">{t.previewGlassFailed}</p>}
-          {step !== "logo" && pictureFailed && <p className="text-sm text-fg-muted">{a.imagesFailed}</p>}
+          {pictureFailed && <p className="text-sm text-fg-muted">{a.imagesFailed}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -437,7 +452,7 @@ const lost = () => ({ success: false as const, error: t.errors.uncertain, stale:
 /** An image of the draft for the pictures: its own copy once read, its signed link until then (and if that read fails). */
 function useSampleImage(image: ThemeImageView | null) {
   const { photo, failed } = useGlassPhoto(image?.url ?? null);
-  return image && { src: photo ?? image.url, width: image.width, height: image.height, failed };
+  return image && { src: photo ?? image.url, copy: photo, width: image.width, height: image.height, failed };
 }
 
 /** A picture and its name: hidden from assistive technology, which hears what they are from the step's text. */

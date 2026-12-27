@@ -1757,7 +1757,7 @@ export const messages = {
       // D18 (PR 7c): opens with admin.manage_theme alone, without the rest of the Admin Center.
       theme: {
         name: "Tema",
-        description: "El estilo de la aplicación para tu empresa y si su inicio de sesión lleva su marca. Se prepara en un borrador y se usa al publicarlo.",
+        description: "El estilo, los colores y el logo de tu empresa. Se usan cuando los publicas.",
         synonyms: ["tema", "estilo", "apariencia", "colores", "marca", "logo", "logotipo", "fondo", "inicio de sesión de marca", "preset"],
       },
     },
@@ -2211,12 +2211,12 @@ export const messages = {
   themeManager: {
     publishedHeading: "Tema en uso",
     publishedStatus: (n: number, preset: string) => `Se usa la versión ${n}: ${preset}.`,
-    cleanStatus: "Se usa el tema de Scalia (Clean): aún no hay una versión publicada.",
+    cleanStatus: "Se usa el tema de Scalia (Clean).",
     loginBrandOn: "El inicio de sesión del subdominio de tu empresa lleva su marca.",
     loginBrandOff: "El inicio de sesión lleva la marca de Scalia.",
     draftHeading: "Borrador",
     draftStatus: (n: number) => `Borrador ${n}: aún no se usa. Publícalo para que se use.`,
-    noDraft: "No hay borrador. Elige un estilo y guárdalo para empezar uno con lo que se usa ahora.",
+    noDraft: "No hay borrador. Elige un estilo y guárdalo para empezar uno.",
     draftSummary: (preset: string, loginBrand: boolean) =>
       `Estilo ${preset}; ${loginBrand ? "con" : "sin"} la marca de la empresa en el inicio de sesión.`,
     // PR 7g-1 (the user's answers of 2026-12-25): where each choice is seen, always in sight beside it.
@@ -2324,6 +2324,8 @@ export const messages = {
     restoreDialog: {
       title: (n: number) => `Restaurar la versión ${n}`,
       body: "Se publica una copia de esa versión como una versión nueva, y la que se usa ahora queda retirada. La versión que restauras no cambia, y el borrador se conserva.",
+      // PR 7g-4: with no published version there is none to retire.
+      firstBody: "Se publica una copia de esa versión como una versión nueva. La versión que restauras no cambia, y el borrador se conserva.",
       submit: "Restaurar versión",
     },
     discardDialog: {
@@ -2371,12 +2373,12 @@ export const messages = {
         logo_light: {
           label: "Logo para fondos claros",
           seenIn: "Se ve en la barra de arriba cuando es clara, en los correos y en el inicio de sesión con la marca de la empresa.",
-          hint: "PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
+          hint: "PNG, WebP, SVG o JPEG, de hasta 1 MB.",
         },
         logo_dark: {
           label: "Logo para fondos oscuros",
           seenIn: "Se ve en la barra de arriba cuando es oscura y, en modo oscuro, en el inicio de sesión con la marca de la empresa.",
-          hint: "PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
+          hint: "PNG, WebP, SVG o JPEG, de hasta 1 MB.",
         },
         // PR 7e-2a (the user's answer 4): the tab's icon, always stored as a PNG.
         favicon: {
@@ -2397,7 +2399,10 @@ export const messages = {
         },
       },
       empty: "Sin imagen.",
+      // PR 7g-4 (the user's answer 1 of 2026-12-27): on the screen, the short one; to assistive technology, the whole one.
+      chooseShort: "Subir",
       choose: (label: string) => `Subir: ${label}`,
+      removeShort: "Quitar",
       remove: (label: string) => `Quitar: ${label}`,
       preview: (label: string) => `${label} del borrador`,
       opening: "Abriendo la imagen…",
@@ -2415,8 +2420,8 @@ export const messages = {
       // PR 7e-2a (the user's answer 2 of PR 7e-2): the bar takes the logo by its own color in each mode.
       barLogoFallback: (missing: "light" | "dark") =>
         missing === "dark"
-          ? "La barra superior es oscura en algún modo y falta el logo para fondos oscuros: ahí usará el logo para fondos claros."
-          : "La barra superior es clara en algún modo y falta el logo para fondos claros: ahí usará el logo para fondos oscuros.",
+          ? "Falta el logo para fondos oscuros. Donde la barra sea oscura se verá el otro."
+          : "Falta el logo para fondos claros. Donde la barra sea clara se verá el otro.",
       // PR 7g-1 (the user's answer 13 of 2026-12-25): the crop before an upload.
       crop: {
         title: (label: string) => `Recortar: ${label}`,
@@ -2424,12 +2429,12 @@ export const messages = {
         shapes: {
           square: "El recuadro siempre es cuadrado, como el favicon.",
           screen: "El recuadro empieza con la forma de una pantalla de computadora; puedes cambiarla.",
-          whole: "El recuadro empieza con la imagen completa: quítale los bordes que sobren.",
         },
         picture: "La imagen que vas a recortar",
         size: "Tamaño del recuadro",
-        width: "Ancho del recuadro",
-        height: "Alto del recuadro",
+        // PR 7g-4: the short one is on the screen, and the whole one is the control's name.
+        width: { short: "Ancho", name: "Ancho del recuadro" },
+        height: { short: "Alto", name: "Alto del recuadro" },
         across: "Posición de izquierda a derecha",
         down: "Posición de arriba a abajo",
         pixels: (n: number) => `${n} px`,
@@ -2483,7 +2488,43 @@ export const messages = {
         heading: "Logo",
         intro: "Puedes seguir sin logo. Nada se usa hasta que lo publiques.",
         addDark: "Agregar un logo para fondos oscuros",
-        colors: "Los colores se cambian en «Tema».",
+      },
+      // PR 7g-4 (the user's answers of 2026-12-25 to 2026-12-27): the palettes made of the logo.
+      colors: {
+        heading: "Colores",
+        seenIn: "Se ven en los botones, los enlaces y la barra de arriba.",
+        names: {
+          keep: "Dejar los colores como están",
+          logo: "Color del logo",
+          bar: "Barra de color",
+          two: "Dos colores",
+          neutral: "Neutra",
+          blue: "Azul",
+          teal: "Verde azulado",
+          wine: "Vino",
+          mine: "Los colores que elegiste",
+        },
+        // Read with each name in place of its picture, which is hidden from assistive technology.
+        bar: { light: "Con la barra de arriba clara.", dark: "Con la barra de arriba oscura." },
+        // Said to a screen reader when a logo changes what is offered; the names say it on the screen.
+        fromLogo: "Hay colores tomados de tu logo para elegir.",
+        notFromLogo: "Estos colores no salen de tu logo.",
+        moved: (n: number) => (n === 1 ? "Ajustamos un color de tu logo para que se distinga bien." : "Ajustamos los colores de tu logo para que se distingan bien."),
+        before: "Antes",
+        after: "Ahora",
+        // `dark`: the bar is dark, and the logo for dark backgrounds is there («another») or missing («add»); «none»: the bar is light,
+        // where the part that is lost is white or nearly so.
+        loss: {
+          main: (dark: "another" | "add" | "none") =>
+            `Tu logo no se distingue bien en la barra de arriba. ${dark === "add" ? "Elige otros colores o agrega un logo para fondos oscuros." : "Elige otros colores."}`,
+          part: (dark: "another" | "add" | "none") =>
+            dark === "none"
+              ? "Una parte de tu logo se pierde en la barra clara. Sube otro para fondos claros, con colores oscuros."
+              : `Una parte de tu logo se pierde en la barra oscura. ${dark === "another" ? "Sube otro logo para fondos oscuros, con colores claros." : "Agrega un logo para fondos oscuros."}`,
+          box: (dark: "another" | "add" | "none") =>
+            `El fondo blanco de tu logo se ve como un recuadro. ${dark === "add" ? "Súbelo con fondo transparente o agrega un logo para fondos oscuros." : "Súbelo con fondo transparente."}`,
+        },
+        swapped: "Ningún color deja ver bien tus dos logos. Revisa si están al revés: el más claro va en el espacio para fondos oscuros.",
       },
       style: {
         hint: "Las cifras son de ejemplo.",

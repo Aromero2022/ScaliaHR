@@ -1924,6 +1924,94 @@ or addresses.
 - Observation, not decided: outside `(protected)`, `/unsubscribe` sends to
   `/unsubscribe/done` with no loading state between them. Not measured.
 
+**Update (2026-12-27, Phase 11 PR 7g-4): the colors of the logo, in the
+assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
+2026-12-27 (ROADMAP). No migration, no new Server Action, no dependency.
+
+- **What is offered.** «Dejar los colores como están» comes chosen, and is the
+  colors there were when the assistant opened. After it, the palettes:
+
+  | Palette | Primary color | Bar |
+  |---|---|---|
+  | «Color del logo» | the color the logo uses most, black and gray aside | the style's; charcoal (`#1f2937`) where the logo is under 3:1 on it |
+  | «Barra de color» | the same | a dark tone of it, or a light one where the logo is not seen on the dark ones |
+  | «Dos colores» | the logo's second color | a tone of the first |
+  | «Neutra», for a logo of one color, in place of «Dos colores» | that color | charcoal, or light gray (`#e2e8f0`) where the logo is under 3:1 on it |
+
+  A logo in black and white has «Color del logo», with its black or gray, and
+  the first two fixed palettes. A white one, one that cannot be read, or none,
+  has the three fixed ones («Azul», «Verde azulado», «Vino»), and the page says
+  that they do not come from the logo. Two that come out equal are shown once.
+  With only the logo for dark backgrounds, they come from that one.
+- **How a logo is read** (`lib/theme/logo-pixels.ts`, `logo-palettes.ts`): in
+  the browser, from the copy the assistant already holds, at 512 px at most,
+  with its own shape and without smoothing, so thin letters keep their color.
+  No image leaves the browser. What is transparent is no color; a shade toward
+  white joins its color, unless it is a plain area there is more of; black and
+  gray beside a color make no palette, but count, as white letters do, to know
+  whether the logo is seen. Letters thinner than a pixel have no pixel of their
+  full color, and are read paler than they are; pale letters under three pixels
+  wide beside a darker mark are taken for its soft edge. Only the assistant
+  loads it, and a test reads the imports of every page to say so. «Tema» keeps
+  its own suggestions (`logo-read.ts`).
+- **No bar hides the logo.** No palette has a bar where the main color of the
+  logo that bar shows is under 3:1, measured in light mode. In dark mode every
+  bar is dark, and what says that the logo for it is missing is the notice
+  there was. With the two logos in each other's place no bar reaches it: only
+  «Dejar los colores como están» is there, and the page asks to check whether
+  they are swapped.
+- **Nothing is applied by itself.** A palette fills the draft's two color
+  columns when «Siguiente» saves, by «Tema»'s own action, with the server's rule and
+  the table's CHECK as they were. A new logo changes what is offered and never
+  what is chosen: colors that no option has are «Los colores que elegiste».
+- **Said and not blocked**, for the option chosen, whatever it is: the logo's
+  main color under 3:1 on its bar; another part of it lost on a dark bar (black
+  letters beside a symbol that is seen); or its white ground, which shows as a
+  box. Each says what to do. A color that had to be moved to be seen
+  (`#facc15` to `#a0830d`) is said with both samples.
+- **White letters on a light bar** (the user's answer of 2026-12-27, to the
+  observation below): what is white, or nearly so (180 or more on the three
+  channels), and is lost on a light bar is said too, with the words of the dark
+  bar turned around: upload another logo for light backgrounds, with dark
+  colors. It counts when it is 4 % of the logo or more and touches no other
+  color, as letters on a clear ground do. White inside a color, around it or at
+  its side, and a card or a pale ground with the logo on it, are seen by that
+  color, and say nothing. Neither do other light colors, a yellow symbol beside
+  black letters for one, nor nearly white letters on a white ground of their
+  own, which are as faint in the file. And two limits, accepted: letters that
+  touch their symbol, or that shade into a darker gray, are one piece with a
+  color, and are not said. The palettes and the 3:1 rule are as they were, and
+  there is still one notice of the logo at a time.
+- **Five minutes for a person, measured again** as in PR 7g-3, with one action
+  more, choosing a palette. With the same logo as then: 2.0 s of the browser's
+  time and 275 s estimated (476 words, 11 actions). With the logo the first
+  step says the most of, which is what the suite measures from now on (two
+  colors, both moved, on a white ground that shows on the dark bar chosen): 2.4
+  s and 298 s (527 words, 11 actions). The limits are still 60 and 300 s. The
+  room comes from shorter texts in «Tema», the crop and the three steps, by the
+  user's answer 1: a button that says «Quitar» is still «Quitar: Logo para
+  fondos claros» to a screen reader. The session with a person is still
+  pending.
+- **The editor of «Tema» says which version it saw published**, as the assistant
+  did, so another person's publication in the meantime is refused and not
+  replaced. Its question before restoring no longer says that the version in use
+  is retired when there is none. These close what the note of PR 7g-3 left.
+- **«Subiendo la imagen…»** was already heard when the crop closes: a test with
+  the virtual reader says so now. A real reader (NVDA) is still pending.
+- Observation, not decided: a logo of white letters beside a larger symbol of a
+  color, uploaded as the one for light backgrounds, loses its letters on a light
+  bar and nothing says so. By the rules above its main color is the symbol's,
+  and a part that is lost is said only of dark bars. With more white than color
+  the main color is white, and it is said. Asked in the pull request.
+  Decided since, and done in this PR: «White letters on a light bar», above.
+- Observation, not decided: the server still takes a publication that names no
+  version, and then compares nothing. Both pages send it always; a page opened
+  before this change does not. Requiring it is for PR 12.
+- Observation, not decided: the copy of an image has no time limit of its own.
+  If the network leaves it half way, the first step keeps its loading state
+  where the palettes go; the logo, «Dejar los colores como están» and
+  «Siguiente» work. For PR 12, with the mandatory skeletons.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5622,6 +5710,30 @@ no image of a style is stored, so a change to a preset reaches its picture.
   ratio is shown and no text says «preset».
 - «Paso X de 3» is the heading of each step and takes the focus when the step
   changes, not when the page opens.
+
+**Update (2026-12-27, Phase 11 PR 7g-4): the palettes of the logo and the
+rule of D40.** A palette's primary color is the logo's, darkened by
+`ensureContrast()` until it reaches 3:1 on the light surfaces of the six
+styles, so changing the style later does not make it fall short.
+
+- `theme/logo-palettes.test.ts` makes the palettes of 729 colors (nine steps of
+  each channel) and checks each of their primary colors and each of their bars,
+  more than 700 of each, in the six styles, in light, dark and high contrast.
+  «Panel» and «Tarjetas» paint Glass's own colors, which the test asserts, so
+  Glass's check is theirs. With «Intenso» some fall short, as a company's own
+  color may: the assistant says it in its second step, and after «Aplicar
+  sugerencia» they pass, with no text of a light pane under 4.5:1.
+- `integration/theme-assistant.test.ts` puts the same primary colors to
+  `theme_primary_ok()` in the local database: it takes them all, and with
+  «Intenso» the same ones the server takes, and every suggestion.
+- Glass's background in the previews of «Tema» and of the assistant was drawn
+  by the same lines in two files; it is `glass-preview-backdrop.tsx` in both.
+  42 captures, before and after, are the same byte by byte.
+- The options of color are pictures without words, a bar with the logo and a
+  button, hidden from assistive technology; in their place each one says whether
+  its bar is light or dark. The two samples of a moved color keep their color
+  with forced colors.
+
 ---
 
 ## D41 — Responsive Layout and Navigation

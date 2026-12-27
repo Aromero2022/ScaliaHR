@@ -89,6 +89,17 @@ describe("the theme's <style> (D40, D18)", () => {
     }
   });
 
+  it("the palettes of the logo (PR 7g-4) load with the assistant alone, not with «Tema» or any other page", () => {
+    const palettes = ["components/theme-palettes.tsx", "lib/theme/logo-palettes.ts", "lib/theme/logo-pixels.ts"];
+    const reachedFrom = (files: string[]) => [...reachable(files)].map((file) => path.relative(SRC, file).split(path.sep).join("/"));
+    const pages = filesUnder(path.join(SRC, "app"));
+    const assistant = pages.filter((file) => file.includes(`${path.sep}theme${path.sep}assistant${path.sep}`));
+    expect(reachedFrom(assistant)).toEqual(expect.arrayContaining(palettes));
+    const others = reachedFrom(pages.filter((file) => !assistant.includes(file)));
+    expect(others).toContain("components/theme-manager.tsx");
+    expect(others.filter((rel) => palettes.includes(rel))).toEqual([]);
+  });
+
   it("the default theme stays Clean's CSS", () => {
     expect(DEFAULT_THEME_CSS).toBe(themeCss(PRESETS.clean));
   });
