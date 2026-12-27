@@ -53,9 +53,8 @@ const button = (page: Page, name: string) => main(page).getByRole("button", { na
 const style = (page: Page, id: PresetId) => main(page).getByRole("radio", { name: PRESETS[id].label, exact: true });
 const card = (page: Page, id: PresetId) => main(page).locator("label").filter({ has: page.getByRole("radio", { name: PRESETS[id].label, exact: true }) });
 const palette = (page: Page, id: keyof typeof a.colors.names) => main(page).getByRole("radio", { name: a.colors.names[id], exact: true });
-/** The names of the options of color, and the one chosen. */
+/** The names of the options of color. */
 const offered = (page: Page) => main(page).locator('label:has(input[name="assistant-colors"])').allInnerTexts();
-const chosen = (page: Page) => main(page).locator('label:has(input[name="assistant-colors"]:checked)');
 /** What the logo says of the colors. */
 const notes = (page: Page) => main(page).getByRole("group", { name: a.colors.heading, exact: true }).locator('[aria-live="polite"]');
 const slot = (page: Page, space: ThemeImageSpace) => main(page).locator(`[data-theme-image="${space}"]`);
@@ -383,7 +382,7 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     await button(page, a.previous).click();
     await palette(page, "neutral").check();
     await pickWhole(page, "logo_light", await logoFile(LOGOS["green with gray letters"]));
-    await expect(chosen(page)).toHaveText(a.colors.names.mine);
+    await expect(palette(page, "mine")).toBeChecked();
     expect(await offered(page)).toEqual(["keep", "logo", "bar", "neutral", "mine"].map((id) => a.colors.names[id as "keep"]));
     await button(page, a.next).click();
     await expect(title(page, 2)).toBeFocused();

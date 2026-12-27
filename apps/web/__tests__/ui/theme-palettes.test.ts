@@ -186,12 +186,27 @@ describe("what is offered and chosen", () => {
   });
 });
 
-describe("while a logo is read", () => {
+describe("while a logo is read, and after", () => {
   let choice: ReturnType<typeof usePaletteChoice>;
   function Choice({ copy, failed = false }: { copy: string | null; failed?: boolean }) {
     choice = usePaletteChoice({ presets: PRESET_LIST, light: { copy, failed }, dark: null, opening: NO_BRAND, form: NO_BRAND, onPick: () => undefined });
     return null;
   }
+  it("with a logo that no bar shows after colors were chosen, they are offered only while they are the ones chosen", async () => {
+    logoColorsOf.mockImplementation(async (src) => (src === "blob:navy" ? NAVY : WHITE));
+    const chosen = { primary: "#15803d", secondary: null };
+    function Swapped({ form }: { form: typeof chosen | typeof NO_BRAND }) {
+      choice = usePaletteChoice({ presets: PRESET_LIST, light: { copy: "blob:white", failed: false }, dark: { copy: "blob:navy", failed: false }, opening: NO_BRAND, form, onPick: () => undefined });
+      return null;
+    }
+    const shows = async (form: typeof chosen | typeof NO_BRAND) => {
+      await act(async () => root.render(createElement(Swapped, { form })));
+      return [choice.options.map(({ id }) => id), choice.checked];
+    };
+    expect(await shows(chosen)).toEqual([["keep", "mine"], "mine"]);
+    expect(await shows(NO_BRAND)).toEqual([["keep"], "keep"]);
+  });
+
   const show = (copy: string | null, failed = false) => act(async () => root.render(createElement(Choice, { copy, failed })));
   const first = () => choice.options[1];
 
@@ -277,6 +292,7 @@ describe("what the logo says of the colors", () => {
   it("the logos in each other's place: only «Dejar los colores como están», and to check whether they are swapped", async () => {
     await open({ light: WHITE, dark: NAVY });
     expect(offered()).toEqual(["Dejar los colores como están"]);
+    expect(checked()).toEqual(["Dejar los colores como están"]);
     expect(said()).toEqual(["Ningún color deja ver bien tus dos logos. Revisa si están al revés: el más claro va en el espacio para fondos oscuros."]);
     await press(a.next);
     expect(container.querySelector("h2")!.textContent).toContain(a.steps.style);

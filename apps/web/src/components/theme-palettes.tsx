@@ -87,12 +87,14 @@ export function usePaletteChoice({
   const [read, setRead] = useState(now);
   if (now !== null && now !== read) setRead(now);
 
-  // Kept once shown, so trying another option with the arrow keys does not lose it.
+  // Kept once shown, so trying another option with the arrow keys does not lose it; without a palette to try (the logos
+  // are in each other's place), only while it is the one chosen.
   const [mine, setMine] = useState<Colors | null>(null);
+  const showMine = mine !== null && (read?.palettes.length !== 0 || same(mine, form));
   const options = useMemo((): Option[] => {
     const offered: Option[] = [{ id: "keep", ...opening }, ...(read?.palettes ?? [])];
-    return mine && !offered.some((option) => same(option, mine)) ? [...offered, { id: "mine", ...mine }] : offered;
-  }, [opening, read, mine]);
+    return showMine && !offered.some((option) => same(option, mine)) ? [...offered, { id: "mine", ...mine }] : offered;
+  }, [opening, read, mine, showMine]);
   // Two options may have the same colors: the one picked, while its colors are still the form's.
   const match = options.find((option) => option.id === picked && same(option, form)) ?? options.find((option) => same(option, form));
   if (!match) setMine({ primary: form.primary, secondary: form.secondary });
