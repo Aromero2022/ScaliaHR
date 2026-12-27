@@ -139,6 +139,8 @@ import { textContrast } from "./support/text-contrast";
 import { MODES, axeEveryPreset, expectServerTheme, expectedColors, setMode, settle } from "./support/theme";
 
 const PAGE = "/admin-center/theme";
+/** PR 7g-4: named whole for assistive technology, «Quitar» on the screen (the user's answer 1 of 2026-12-27). */
+const removeStop = (space: string) => `'button "Quitar: ${space}"': Quitar`;
 /** «Tema» as the seed leaves it: a draft with both logos, the favicon and the login's background; PR 7f-2: and no background for Glass, whose space has no «Quitar». */
 const THEME_EDITOR = [
   'link "Volver a Administración"',
@@ -151,13 +153,13 @@ const THEME_EDITOR = [
   'button "Opciones avanzadas"',
   'checkbox "Usar la marca de la empresa en el inicio de sesión"',
   'button "Subir: Logo para fondos claros"',
-  'button "Quitar: Logo para fondos claros"',
+  removeStop("Logo para fondos claros"),
   'button "Subir: Logo para fondos oscuros"',
-  'button "Quitar: Logo para fondos oscuros"',
+  removeStop("Logo para fondos oscuros"),
   'button "Subir: Favicon"',
-  'button "Quitar: Favicon"',
+  removeStop("Favicon"),
   'button "Subir: Fondo del inicio de sesión"',
-  'button "Quitar: Fondo del inicio de sesión"',
+  removeStop("Fondo del inicio de sesión"),
   'button "Subir: Fondo de Glass"',
   'button "Guardar borrador"',
   'button "Publicar"',
