@@ -116,6 +116,12 @@ describe("what is read of a logo", () => {
     for (const color of [[179, 255, 255], [255, 179, 255], [255, 255, 179]]) expect(beside(color), String(color)).toBeNull();
     expect([beside([255, 255, 255], 4), beside([255, 255, 255], 3)]).toEqual(["#ffffff", null]);
     expect(row([rgba("#1d4ed8"), 90], [rgba("#ffffff"), 10]).pale).toBeNull();
+    // The color it touches may be above it; and the end of a row does not touch the start of the next one.
+    const pixels = (width: number, ...colors: (readonly number[])[]) => readLogo({ data: new Uint8ClampedArray(colors.flat()), width, height: colors.length / width });
+    const [blue, white] = [rgba("#1d4ed8"), rgba("#ffffff")];
+    expect(pixels(1, ...Array.from({ length: 9 }, () => blue), white).pale).toBeNull();
+    expect(pixels(3, blue, CLEAR, white, blue, CLEAR, white).pale).toBe("#ffffff");
+    expect(pixels(3, white, CLEAR, blue, white, CLEAR, blue).pale).toBe("#ffffff");
   });
 
   it("takes a plain area for a color of its own when there is more of it than of the darker color it is a tint of", async () => {
