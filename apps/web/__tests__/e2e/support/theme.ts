@@ -81,6 +81,13 @@ export async function applyPreset(page: Page, preset: ThemePreset, glassVariant:
 export async function setMode(page: Page, preset: ThemePreset, mode: Mode): Promise<void> {
   await page.emulateMedia({ colorScheme: mode.colorScheme, contrast: mode.contrast });
   await settle(page);
+  await expectPainted(page, preset, mode);
+  const media = await page.evaluate(() => [matchMedia("(prefers-color-scheme: dark)").matches, matchMedia("(prefers-contrast: more)").matches]);
+  expect(media, `${preset.id} ${mode.name}: emulated media`).toEqual([mode.colorScheme === "dark", mode.contrast === "more"]);
+}
+
+/** The page paints the preset in this mode, whatever the media are: the person's own choice may be the reason (PR 7h-1). */
+export async function expectPainted(page: Page, preset: ThemePreset, mode: Mode): Promise<void> {
   const colors = expectedColors(preset, mode);
   await expect
     .poll(
@@ -92,8 +99,6 @@ export async function setMode(page: Page, preset: ThemePreset, mode: Mode): Prom
       { message: `${preset.id} ${mode.name}: --theme-fg, --theme-canvas and --theme-focus` },
     )
     .toEqual({ fg: expectedFg(preset, mode), canvas: colors.canvas, focus: colors.focus });
-  const media = await page.evaluate(() => [matchMedia("(prefers-color-scheme: dark)").matches, matchMedia("(prefers-contrast: more)").matches]);
-  expect(media, `${preset.id} ${mode.name}: emulated media`).toEqual([mode.colorScheme === "dark", mode.contrast === "more"]);
 }
 
 /**

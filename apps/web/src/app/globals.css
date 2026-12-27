@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* D18, D40 (PR 7h-1): Tailwind's own motion-safe, and also not when the person reduces motion (<html data-motion>). */
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(:root:not([data-motion="reduce"]) *) {
+      @slot;
+    }
+  }
+}
+
 /*
  * D40 — the Tailwind contract. Utilities read semantic tokens only; their
  * values are the --theme-* variables that themeCss() renders from the preset
@@ -132,6 +141,13 @@
     }
   }
 
+  /* D18 (PR 7h-1): the person's «Reducir siempre». It only adds to what the device asks for. */
+  :root[data-motion="reduce"] {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+
   html {
     background-color: var(--theme-canvas);
     color: var(--theme-fg);
@@ -234,6 +250,12 @@
       animation: none;
     }
   }
+
+  /* D18 (PR 7h-1): the same for the person's «Reducir siempre». */
+  :root[data-motion="reduce"] .skeleton-block {
+    background-image: none;
+    animation: none;
+  }
 }
 
 @keyframes skeleton-reveal {
@@ -261,9 +283,10 @@
  * The values are not a company's to change: __tests__/theme/glass-layer.test.ts proves that a pane over the veil
  * keeps D40's pairs over any background, pure black and pure white included.
  * The rules stay outside @layer, so no utility on one of the layer's boxes wins over them.
- * With prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast
- * there is no layer: its boxes are not drawn and every color of it is solid again, so Glass is the solid preset of
- * PR 7b. The last rules of this block do that: four conditions, each with a rule for the page and, since PR 7f-2,
+ * With prefers-reduced-transparency, with prefers-contrast, with forced colors, with the app's own high contrast and,
+ * since PR 7h-1, with the person's own reduced transparency there is no layer: its boxes are not drawn and every color
+ * of it is solid again, so Glass is the solid preset of
+ * PR 7b. The last rules of this block do that: five conditions, each with a rule for the page and, since PR 7f-2,
  * one for the editor's preview. Two of the conditions have the specificity of the rule that turns the layer on
  * (reduced transparency and forced colors), so they come after it.
  * PR 7f-2: the company's image for Glass, when the published version has one, lies over the gradient. The shell puts
@@ -300,7 +323,7 @@
   --glass-filter: blur(var(--glass-blur));
 }
 
-/* PR 7f-3: the values of «Tarjetas» and «Intenso». :where() keeps the specificity of the rule above, so the four
+/* PR 7f-3: the values of «Tarjetas» and «Intenso». :where() keeps the specificity of the rule above, so the five
    conditions that turn the layer off, further down, win over them as they do over «Panel». */
 :root[data-preset="glass"]:where([data-glass-variant="cards"], [data-glass-variant="intense"]) {
   --glass-strip: var(--glass-surface);
@@ -551,6 +574,23 @@
 }
 
 :root[data-contrast="more"] [data-glass-preview] {
+  --glass-display: none;
+  --glass-canvas: var(--theme-canvas);
+  --glass-surface: var(--theme-surface);
+  --glass-strip: transparent;
+  --glass-filter: none;
+}
+
+/* D18 (PR 7h-1): the person's «Reducir siempre» of the transparency, a fifth condition with the values of the others. */
+:root[data-preset="glass"][data-transparency="reduce"] {
+  --glass-display: none;
+  --glass-canvas: var(--theme-canvas);
+  --glass-surface: var(--theme-surface);
+  --glass-strip: transparent;
+  --glass-filter: none;
+}
+
+:root[data-transparency="reduce"] [data-glass-preview] {
   --glass-display: none;
   --glass-canvas: var(--theme-canvas);
   --glass-surface: var(--theme-surface);

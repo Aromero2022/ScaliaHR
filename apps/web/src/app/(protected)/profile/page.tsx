@@ -97,6 +97,10 @@ export default async function ProfilePage() {
           <ButtonLink href="/profile/notifications" variant="secondary">
             {messages.notifications.profileLink}
           </ButtonLink>
+          {/* D18 (PR 7h-1): how the person sees the app. */}
+          <ButtonLink href="/profile/appearance" variant="secondary">
+            {messages.appearance.profileLink}
+          </ButtonLink>
           {/* D68 (Phase 11 PR 6b-2): the person's own change of password, as a full load: through the client router
               Next 15.5 left it on this page 2 of 20 times (D59, PR 7: such a link loads in full). */}
           <a href="/profile/password" className={buttonClassName("secondary")}>

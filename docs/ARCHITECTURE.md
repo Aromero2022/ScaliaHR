@@ -2012,6 +2012,53 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
   where the palettes go; the logo, «Dejar los colores como están» and
   «Siguiente» work. For PR 12, with the mandatory skeletons.
 
+**Update (2026-12-27, Phase 11 PR 7h-1): what each person chooses for
+themselves.** The first half of «User preferences», above: «Apariencia»
+(`/profile/appearance`), beside «Avisos» in «Mi perfil». Text size and density
+come in PR 7h-2.
+
+- **Four choices**, on top of the company's theme: light, dark or the device's;
+  more contrast always, or the device's; less motion always, or the device's;
+  and less transparency always, or the device's. The last one is shown only
+  while the company's published style is Glass, the only one with something
+  transparent; what was chosen is kept, unseen, with any other.
+- **What the device asks for is never turned off.** There is no option against
+  it: «Según mi equipo» follows it and «Siempre» or «Reducir siempre» add to it.
+  Light and dark are the exception, since each is a choice of the person. High
+  contrast and forced colors still win over the theme.
+- **The company sets no value and locks none** (the user's answer 3).
+- **They travel with the account, one set per company** (answer 4):
+  `user_display_preferences`, one row per person and company
+  (`20270113000100_d18_user_display_preferences.sql`). RLS is enabled and
+  forced; three policies, `TO prisma_app`, reach the person's own row in their
+  session's company and nothing else. No policy and no privilege of DELETE:
+  «Restablecer» updates the row to the defaults, and no row means the same as
+  the defaults. The grants are by column and only for `prisma_app`; PUBLIC,
+  anon, authenticated, `service_role` and `worker_app` have nothing (D77). Its
+  foreign key has no CASCADE.
+- **`service_role` has nothing here**, though it can read
+  `notification_preferences` (D59): no migration granted that SELECT, it came
+  from the default privileges new tables had before D77, so it is not a
+  precedent.
+- **Who may save:** the chain of «Mis avisos» (D59,
+  `updateMyNotificationPreference`): `limitWrite`, zod `.strict()`, the session's
+  company, the person's row, their own row alone, and `safeError` with the
+  request id. No `can()` and no AAL2 of its own: it is the person's own setting,
+  and a token still waiting for the MFA step has no company (D68), so it reads
+  and writes nothing. It leaves no audit entry, because it changes what one
+  person sees and nothing of the company's.
+- **Read with the session's person**, in one statement. The preset is read once
+  for a whole company and shared by everyone (`getTenantTheme`), so a person's
+  row can never travel with it. The person's own row is read once per request
+  (`getCurrentUser`, D35), and it brings both now. That read moved from the Data
+  API to `prisma_app` with the session's claims, the one role with a grant on
+  the new table; RLS decides as before.
+- **If they cannot be read**, the page shows today's values and the logs say so;
+  «Apariencia» shows the error with the request id and no form, so nobody saves
+  over what could not be read.
+- They are not in the ARCO export yet: an own PR after 7h-2 adds them, with the
+  notices' choices and the favorite tools (the user's answer 8).
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5733,6 +5780,37 @@ styles, so changing the style later does not make it fall short.
   button, hidden from assistive technology; in their place each one says whether
   its bar is light or dark. The two samples of a moved color keep their color
   with forced colors.
+
+**Update (2026-12-27, Phase 11 PR 7h-1): the stored choice comes from the
+server, and the script in `<head>` is gone.** This replaces «A stored choice is
+applied by an inline script» and the two storage keys, above, which no screen
+ever wrote.
+
+- The root layout writes the person's choice on `<html>`: `data-theme`,
+  `data-contrast` and, only when chosen, `data-motion="reduce"` and
+  `data-transparency="reduce"`. The first paint already has it, with scripts off
+  too, so there is nothing to flash. `boot-script.ts`, its nonce and
+  `suppressHydrationWarning` are removed; the CSP is the same and the app has
+  one inline script less.
+- A page without a session has no person: the login and the others follow the
+  operating system. `<html>` belongs to the root layout, which a soft
+  navigation keeps, so signing in, passing the MFA step, signing out and saving
+  «Apariencia» load the page in full (`fullNavigate`, `fullReload`, D70). Two
+  people in the same browser never see each other's choice.
+- **Less motion** sets the three `--motion-*` tokens to 0, stops the skeletons'
+  pulse and turns off Tailwind's `motion-safe:` (its variant now asks for both:
+  the device does not ask for less, and the person did not either).
+  `MotionConfig` goes to `"always"` for `motion/react` (D51); without the choice
+  it stays in `"user"`.
+- **Less transparency** gives Glass the five values it already has with
+  `prefers-reduced-transparency`: no veil, no blur and solid panes, in its three
+  variants and in its previews. It is the fifth condition that turns the layer
+  off. On 2026-12-24 Safari and Firefox did not implement that media query, so
+  there this choice is the only way.
+- **No new rule sets a color.** Light, dark and high contrast are the blocks of
+  `themeCss()` that the attributes already chose. `theme/theme-css.test.ts`
+  reads the new rules and fails if one names a color or a color token; D41 is
+  as it was.
 
 ---
 

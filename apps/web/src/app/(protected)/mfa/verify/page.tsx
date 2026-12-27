@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { safeNextPath } from "@/lib/auth/next-path";
+import { fullNavigate } from "@/lib/navigation/full-reload";
 import { verifyMfa } from "../actions";
 
 export default function MfaVerifyPage() {
@@ -44,8 +45,8 @@ export default function MfaVerifyPage() {
       return;
     }
 
-    router.push(safeNextPath(searchParams.get("next")));
-    router.refresh();
+    // D18 (PR 7h-1): a full load. The step's token had no tenant, so <html> did not have the person's preferences.
+    fullNavigate(safeNextPath(searchParams.get("next")));
   }
 
   return (

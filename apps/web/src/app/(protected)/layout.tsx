@@ -14,7 +14,7 @@ import { getGlassBackground } from "@/lib/theme/glass-background";
 import { usableAdminTools } from "@/lib/admin-center/access";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { SessionKeeper } from "@/components/navigation/session-keeper";
-import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
+import { CurrentUserUnavailable, getCurrentUser, getDisplayPreferences, type CurrentUser } from "@/lib/auth/current-user";
 import { stepTenantRefused } from "@/lib/auth/session-tenant";
 import { MotionProvider } from "@/components/ui/motion";
 import { ToastProvider } from "@/components/ui/toast";
@@ -86,8 +86,11 @@ export default async function ProtectedLayout({
   // D18, D40 (PR 7f-2): the image behind Glass's layer, only while the published preset is Glass; none keeps the gradient.
   const glassImage = claims.tenantId ? await getGlassBackground(claims.tenantId) : null;
 
+  // D18, D51 (PR 7h-1): the person's own «Reducir siempre»; the CSS motion follows <html data-motion> (globals.css).
+  const alwaysReduce = (await getDisplayPreferences())?.motion === "reduce";
+
   return (
-    <MotionProvider>
+    <MotionProvider alwaysReduce={alwaysReduce}>
     <ToastProvider>
     {/* D59 (PR 7): what a saved change that reloaded the page did, said once it has loaded. */}
     <ReloadNotice />

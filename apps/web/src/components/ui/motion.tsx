@@ -14,7 +14,8 @@ const MotionOnContext = createContext(false);
 
 /**
  * D51: true when an `m.*` element may have a start or exit state: the
- * animation features have loaded and prefers-reduced-motion is off. Until they
+ * animation features have loaded and neither prefers-reduced-motion nor the
+ * person's own preference (D18, PR 7h-1) reduces it. Until they
  * load, if their chunk fails, or with reduce, components leave those states
  * out, so an animation that cannot run never leaves anything hidden.
  */
@@ -54,9 +55,13 @@ export function streamedContentRevealed(maxMs = STREAMED_CONTENT_WAIT_MS): Promi
   });
 }
 
-/** Motion for the protected pages: one provider, under the protected layout (and the password-change step's page, D68 PR 6e-3). */
-export function MotionProvider({ children }: { children: ReactNode }) {
-  const reduce = useReducedMotion();
+/**
+ * Motion for the protected pages: one provider, under the protected layout (and the password-change step's page, D68
+ * PR 6e-3). `alwaysReduce` is the person's «Reducir siempre» (D18, PR 7h-1); without it, the device decides.
+ */
+export function MotionProvider({ alwaysReduce = false, children }: { alwaysReduce?: boolean; children: ReactNode }) {
+  const deviceReduces = useReducedMotion();
+  const reduce = alwaysReduce || deviceReduces === true;
   const [loaded, setLoaded] = useState(false);
 
   // D51: the animation features load with import() after hydration, outside the
@@ -84,11 +89,11 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   return (
     <LazyMotion features={loadFeatures} strict>
       <MotionConfig
-        reducedMotion="user"
+        reducedMotion={alwaysReduce ? "always" : "user"}
         transition={reduce ? { duration: 0 } : { duration: MOTION_SECONDS.base, ease: EASE_STANDARD }}
       >
         {/* One element, not `children` directly: motion's types resolve the root @types/react (18, from apps/mobile), whose ReactNode lacks bigint. */}
-        <MotionOnContext.Provider value={loaded && reduce !== true}>{children}</MotionOnContext.Provider>
+        <MotionOnContext.Provider value={loaded && !reduce}>{children}</MotionOnContext.Provider>
       </MotionConfig>
     </LazyMotion>
   );

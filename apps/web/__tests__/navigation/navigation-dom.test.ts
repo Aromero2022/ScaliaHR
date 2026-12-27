@@ -28,6 +28,12 @@ vi.mock("next/link", () => ({
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut } }) }));
 
+const fullNavigate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/navigation/full-reload", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/navigation/full-reload")>("@/lib/navigation/full-reload")),
+  fullNavigate,
+}));
+
 import { AppNavigation, SignOutButton } from "@/components/navigation/app-navigation";
 import { PENDING_NOTICE_KEY } from "@/lib/navigation/full-reload";
 
@@ -271,11 +277,14 @@ describe("sign-out (D70)", () => {
     let atSignOut: string | null | undefined;
     signOut.mockImplementationOnce(async () => {
       atSignOut = window.sessionStorage.getItem(PENDING_NOTICE_KEY);
+      expect(fullNavigate).not.toHaveBeenCalled();
     });
     await render(createElement(SignOutButton));
     await act(async () => container.querySelector("button")!.click());
     expect(signOut).toHaveBeenCalledOnce();
     expect(atSignOut).toBeNull();
+    // D18 (PR 7h-1): the login comes in full, so <html> keeps nothing of this person's theme and preferences.
+    expect(fullNavigate).toHaveBeenCalledExactlyOnceWith("/login");
   });
 });
 

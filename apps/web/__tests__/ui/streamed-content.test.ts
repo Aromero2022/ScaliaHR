@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { createElement, act, useEffect } from "react";
+import { createElement, act, useContext, useEffect, type ComponentProps, type Context } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MotionConfigContext } from "motion/react";
 import { MotionProvider, STREAMED_CONTENT_WAIT_MS, streamedContentRevealed, useMotionOn } from "@/components/ui/motion";
 import { ToastProvider, useToast } from "@/components/ui/toast";
 
@@ -117,6 +118,38 @@ describe("the providers above every protected page", () => {
     });
     await elapse(0);
     expect(seen).toEqual([false, true]);
+  });
+
+  it("MotionProvider leaves the start and exit states out for good with the person's «Reducir siempre» (D18, PR 7h-1)", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
+    const seen: boolean[] = [];
+    let config: { reducedMotion?: string; transition?: unknown } = {};
+    function Probe() {
+      const on = useMotionOn();
+      config = useContext(MotionConfigContext as unknown as Context<typeof config>);
+      useEffect(() => {
+        seen.push(on);
+      }, [on]);
+      return null;
+    }
+    const settle = async () => {
+      await elapse(20);
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      await elapse(0);
+    };
+    const provided = (alwaysReduce: boolean) =>
+      createElement(MotionProvider, { alwaysReduce } as ComponentProps<typeof MotionProvider>, createElement(Probe));
+    await act(() => root.render(provided(true)));
+    await settle();
+    expect(seen).toEqual([false]);
+    expect(config).toMatchObject({ reducedMotion: "always", transition: { duration: 0 } });
+    // Without it the device decides, as before: this device does not reduce.
+    await act(() => root.render(provided(false)));
+    await settle();
+    expect(seen).toEqual([false, true]);
+    expect(config).toMatchObject({ reducedMotion: "user", transition: { duration: 0.15 } });
   });
 
   it("the toast's context keeps one value when a toast is shown", async () => {

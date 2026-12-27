@@ -158,10 +158,10 @@ describe("where a sign-in goes (D68, PRs 6b-2 and 6e-3)", () => {
     await act(async () => container.querySelector("form")!.requestSubmit());
   }
 
-  it("goes to /dashboard through the router when there is nothing more to do", async () => {
+  it("loads /dashboard in full when there is nothing more to do (D18, PR 7h-1), never through the router", async () => {
     await signInWith({});
-    expect(push.mock.calls).toEqual([["/dashboard"]]);
-    expect(fullNavigate).not.toHaveBeenCalled();
+    expect(fullNavigate.mock.calls).toEqual([["/dashboard"]]);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("loads the change in full when one is required", async () => {

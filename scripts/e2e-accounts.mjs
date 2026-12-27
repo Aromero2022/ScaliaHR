@@ -130,6 +130,10 @@ export const E2E_ACCOUNTS = {
   // bucket on every render. Nicolás Bravo (e39) was added to seed.sql for this suite and is no other suite's account.
   // As Teresa Lozano: an employee with E2E_TEMA's role alone, so what is timed is what a person with that key does.
   adminAsistente: { email: `admin-asistente@${E2E_EMAIL_DOMAIN}`, userId: employee(39), appRole: "employee", totp: true },
+  // D18 (PR 7h-1): «Apariencia» (display-preferences.spec.ts), which changes this account's own display preferences,
+  // so no other suite sees them. Abril Fuentes (e40) was added to seed.sql for this suite and is no other suite's
+  // account.
+  preferencias: { email: `preferencias@${E2E_EMAIL_DOMAIN}`, userId: employee(40), appRole: "employee", totp: false },
 };
 
 /** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
@@ -600,6 +604,13 @@ async function cleanupNotifications(db) {
   );
   if (left[0].notices + left[0].preferences + left[0].templates > 0) throw new Error(`the notices cleanup left rows behind: ${JSON.stringify(left[0])}`);
   return { noticeRows: removed.notices, preferenceRows: removed.preferences, templateRows: removed.templates };
+}
+
+/** D18 (PR 7h-1): undoes «Apariencia»: the e2e accounts' own display preferences. Runs as postgres, as the notices' cleanup. */
+async function cleanupDisplayPreferences(db) {
+  const people = Object.values(E2E_ACCOUNTS).map((a) => a.userId);
+  const { rowCount } = await db.query("DELETE FROM public.user_display_preferences WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])", [DEMO_TENANT, people]);
+  return { displayPreferenceRows: rowCount };
 }
 
 /** Writes the e2e's sent notice and signs its unsubscribe link. */
@@ -1314,6 +1325,7 @@ async function cleanup(db) {
     ...(await cleanupInbox(db)),
     ...(await cleanupWorkflowConfig(db)),
     ...(await cleanupNotifications(db)),
+    ...(await cleanupDisplayPreferences(db)),
     ...(await cleanupRoles(db)),
     ...(await cleanupGroups(db)),
     ...(await cleanupModules(db)),

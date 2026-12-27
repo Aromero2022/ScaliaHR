@@ -21,6 +21,7 @@ export type AccountKey =
   | "enlace"
   | "sinMfa"
   | "escritorCampos"
+  | "preferencias"
   | SuiteAdminKey;
 /**
  * D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, as

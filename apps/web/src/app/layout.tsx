@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { headers } from "next/headers";
 import { connection } from "next/server";
-import { NONCE_HEADER } from "@/lib/security/csp";
-import { THEME_BOOT_SCRIPT, themeAttributes } from "@/lib/theme";
+import { getDisplayPreferences } from "@/lib/auth/current-user";
+import { DEFAULT_DISPLAY_PREFERENCES, displayAttributes } from "@/lib/preferences/display";
+import { themeAttributes } from "@/lib/theme";
 import { getPageTheme } from "@/lib/theme/page-theme";
 import { ThemeStyle } from "@/components/theme-style";
 import { messages } from "@/lib/i18n/es-MX";
@@ -29,16 +29,14 @@ export default async function RootLayout({
   // D29: every page renders per request, so Next.js can put the request's CSP
   // nonce on its scripts. A page prerendered at build time would carry none.
   await connection();
-  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
   // D18 (PR 7c): the published preset of the tenant, or Clean (page-theme.ts).
   const theme = await getPageTheme();
+  // D18, D40 (PR 7h-1): how the person chose to see the app, read with their session. From the server, so the first
+  // paint is already theirs and no script changes it; the defaults, which follow the device, when it cannot be read.
+  const preferences = (await getDisplayPreferences()) ?? DEFAULT_DISPLAY_PREFERENCES;
   return (
-    // The boot script may change data-theme and data-contrast before React
-    // hydrates, so those attributes may differ from the server's.
-    <html lang="es-MX" className={FONT_VARIABLES} {...themeAttributes(theme.presetId, theme.glassVariant)} suppressHydrationWarning>
+    <html lang="es-MX" className={FONT_VARIABLES} {...themeAttributes(theme.presetId, theme.glassVariant)} {...displayAttributes(preferences)}>
       <head>
-        {/* D40: a stored theme choice, applied before the first paint, with the CSP nonce (D29). */}
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <ThemeStyle css={theme.css} />
         {/* D18 (PR 7e-2a): the tenant's favicon, always a PNG; none keeps the browser's own. */}
         {theme.favicon && <link rel="icon" type="image/png" href={theme.favicon} />}

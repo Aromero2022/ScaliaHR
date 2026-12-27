@@ -7,14 +7,14 @@ vi.mock("@/lib/audit/log", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/lib/authz/can", () => ({ can: vi.fn() }));
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: vi.fn() }));
 
+// getCurrentUser reads the employee row with its claims in one transaction (D35, PR 7h-1).
+vi.mock("@/lib/db/tenant-client", () => ({
+  prisma: { $executeRaw: vi.fn(), $queryRaw: vi.fn(), $transaction: async () => [1, [{ id: "biz-1", tenant_id: "t-1", position_id: null }]] },
+}));
+
 const upsert = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: vi.fn(async () => ({
-    from: (table: string) =>
-      table === "users"
-        ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "biz-1", tenant_id: "t-1", position_id: null }, error: null }) }) }) }
-        : { upsert: (...args: unknown[]) => upsert(...args) },
-  })),
+  createClient: vi.fn(async () => ({ from: () => ({ upsert: (...args: unknown[]) => upsert(...args) }) })),
 }));
 
 import { updateTenantRateLimit } from "@/app/(protected)/admin-center/actions";

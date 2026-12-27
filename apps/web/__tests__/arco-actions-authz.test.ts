@@ -17,6 +17,12 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
+// getCurrentUser reads the employee row with its claims in one transaction (D35, PR 7h-1).
+const mockSessionPerson = vi.fn();
+vi.mock("@/lib/db/tenant-client", () => ({
+  prisma: { $executeRaw: vi.fn(), $queryRaw: vi.fn(), $transaction: () => mockSessionPerson() },
+}));
+
 const mockGetClaims = vi.fn();
 vi.mock("@/lib/supabase/claims", () => ({
   getClaims: (...args: unknown[]) => mockGetClaims(...args),
@@ -42,16 +48,8 @@ import {
 } from "@/app/(protected)/admin-center/arco/actions";
 
 function mockProfile(userId: string, tenantId: string) {
+  mockSessionPerson.mockResolvedValue([1, [{ id: userId, tenant_id: tenantId, position_id: null }]]);
   mockFrom.mockReturnValue({
-    select: vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({
-        // getCurrentUser reads the employee row with maybeSingle (D45).
-        maybeSingle: vi.fn().mockResolvedValue({
-          data: { id: userId, tenant_id: tenantId, position_id: null },
-          error: null,
-        }),
-      }),
-    }),
     insert: vi.fn().mockReturnValue({
       select: vi.fn().mockReturnValue({
         single: vi.fn().mockResolvedValue({

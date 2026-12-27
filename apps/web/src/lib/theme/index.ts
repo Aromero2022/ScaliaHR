@@ -10,7 +10,7 @@ import type { PresetId } from "./tokens";
 export const DEFAULT_PRESET = clean;
 export const DEFAULT_THEME_CSS = themeCss(clean);
 
-/** Attributes the server renders on <html>; the boot script may replace the last two. */
+/** Attributes the server renders on <html>; the person's display preferences replace the last two (lib/preferences/display.ts). */
 export const DEFAULT_THEME_ATTRIBUTES = {
   "data-preset": clean.id,
   "data-theme": "system",
@@ -26,5 +26,3 @@ export type ThemeAttributes = Omit<typeof DEFAULT_THEME_ATTRIBUTES, "data-preset
 export function themeAttributes(presetId: PresetId, glassVariant: GlassVariant | null = null): ThemeAttributes {
   return { ...DEFAULT_THEME_ATTRIBUTES, "data-preset": presetId, ...(glassVariant === null ? {} : { "data-glass-variant": glassVariant }) };
 }
-
-export { THEME_BOOT_SCRIPT } from "./boot-script";

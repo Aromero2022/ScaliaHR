@@ -132,6 +132,8 @@ const PRISMA_APP_WRITES = [
   // PR 7d (20270105000100_d18_theme_brand.sql) adds the primary and header colors and the font; discarding is
   // theme_discard_draft()'s only.
   "theme_versions",
+  // D18 (PR 7h-1, 20270113000100_d18_user_display_preferences.sql): the person's own row, by column.
+  "user_display_preferences",
   "user_settings",
   "workflow_definitions", "workflow_step_participants", "workflow_steps",
 ];
