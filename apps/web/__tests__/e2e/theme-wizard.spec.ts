@@ -11,6 +11,11 @@
 // no side scroll at each step, the last one with the keyboard alone and heard by the virtual reader; a draft taken up
 // again and «Empezar de nuevo»; nothing to publish; a background taken away, which the confirmation names; and another
 // person's change. What each action refuses is in integration/theme-assistant.test.ts, against the database.
+//
+// PR 7g-4: the palettes of the logo in step 1, in the timed run too, with the logo whose step says the most: the colors
+// saved, «Dejar los colores como están», «Los colores que elegiste» after another logo, and what each logo says of them,
+// with real files read by Chromium's canvas; the full names of the controls whose words on screen are short; and
+// «Subiendo la imagen…», heard as soon as the crop closes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
@@ -27,6 +32,7 @@ import { withDb } from "./support/local-stack";
 import { HEIGHTS, THEMES, WIDTHS, openProtected, setTheme, watchPage } from "./support/pages";
 import { DEMO_TENANT, untilBothShow } from "./support/tenant-zone";
 import { VirtualReader, installVirtualReader } from "./support/virtual-reader";
+import { logoFile, LOGOS, shapes } from "../theme/logos";
 
 const ADMIN = "adminAsistente";
 const TEMA = "/admin-center/theme";
@@ -46,6 +52,12 @@ const title = (page: Page, n: 1 | 2 | 3) => main(page).getByRole("heading", { le
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
 const style = (page: Page, id: PresetId) => main(page).getByRole("radio", { name: PRESETS[id].label, exact: true });
 const card = (page: Page, id: PresetId) => main(page).locator("label").filter({ has: page.getByRole("radio", { name: PRESETS[id].label, exact: true }) });
+const palette = (page: Page, id: keyof typeof a.colors.names) => main(page).getByRole("radio", { name: a.colors.names[id], exact: true });
+/** The names of the options of color, and the one chosen. */
+const offered = (page: Page) => main(page).locator('label:has(input[name="assistant-colors"])').allInnerTexts();
+const chosen = (page: Page) => main(page).locator('label:has(input[name="assistant-colors"]:checked)');
+/** What the logo says of the colors. */
+const notes = (page: Page) => main(page).getByRole("group", { name: a.colors.heading, exact: true }).locator('[aria-live="polite"]');
 const slot = (page: Page, space: ThemeImageSpace) => main(page).locator(`[data-theme-image="${space}"]`);
 const dialog = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
 const toast = (page: Page, text: string | RegExp) => page.locator("[data-toast]").filter({ hasText: text });
@@ -74,6 +86,16 @@ const withoutTheme = () =>
   });
 const versions = () =>
   withDb(async (db) => (await db.query<{ status: string; preset_id: string }>("SELECT status, preset_id FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version", [DEMO_TENANT])).rows);
+
+/** The colors of the last version. */
+const savedColors = () =>
+  withDb(async (db) => {
+    const { rows } = await db.query<{ primary_color: string | null; secondary_color: string | null }>(
+      "SELECT primary_color, secondary_color FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version DESC LIMIT 1",
+      [DEMO_TENANT],
+    );
+    return rows[0] && [rows[0].primary_color, rows[0].secondary_color];
+  });
 
 /** Until neither process names a theme that is gone, on the pages the page's own session opens. */
 const untilBothServeClean = (page: Pick<Page, "request">) =>
@@ -194,7 +216,8 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       done.push(name);
       await run();
     };
-    const picture = await logo();
+    // Its color is moved and part of it is lost on the dark bar chosen: the step says both.
+    const picture = await logoFile(LOGOS["an orange symbol with black letters"]);
 
     const started = performance.now();
     await act("abrir «Tema»", () => page.goto(TEMA));
@@ -211,6 +234,10 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     await read("Recorte del logo", crop);
     await act("«Usar la imagen completa»", () => crop.getByRole("button", { name: t.images.crop.whole, exact: true }).click());
     await expect(slot(page, "logo_light").locator("[aria-live]")).toHaveText(/^Guardamos /, { timeout: 30_000 });
+    await expect(palette(page, "logo")).toBeVisible();
+    await read("Paso 1", main(page));
+    await act("elegir «Color del logo»", () => palette(page, "logo").check());
+    await expect(notes(page)).toContainText(a.colors.loss.part("add"));
     await read("Paso 1", main(page));
     await act("«Siguiente»", () => button(page, a.next).click());
     await expect(title(page, 2)).toBeFocused();
@@ -232,6 +259,7 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
 
     expect(new URL(page.url()).pathname).toBe(TEMA);
     expect(await versions()).toEqual([{ status: "published", preset_id: "soft" }]);
+    expect(await savedColors()).toEqual(["#db6513", "#1f2937"]);
     const total = Object.values(words).reduce((sum, n) => sum + n, 0);
     const estimatedSeconds = Math.round((total / 130) * 60 + done.length * 5);
     const measured = { realSeconds, estimatedSeconds, words, totalWords: total, actions: done };
@@ -268,7 +296,18 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       await pickWhole(page, "logo_light", await logo());
       await press(button(page, a.logo.addDark));
       await expect(slot(page, "logo_dark")).toBeFocused();
-      await check("paso 1 con el logo");
+      await expect(palette(page, "keep")).toBeChecked();
+      if (keyboard) {
+        await palette(page, "keep").focus();
+        for (const id of ["logo", "bar"] as const) {
+          await page.keyboard.press("ArrowDown");
+          await expect(palette(page, id)).toBeChecked();
+        }
+        // One stop for them all, and then the step's button.
+        await page.keyboard.press("Tab");
+        await expect(button(page, a.next)).toBeFocused();
+      } else await palette(page, "bar").check();
+      await check("paso 1 con el logo y una paleta");
       await press(button(page, a.next));
       await expect(title(page, 2)).toBeFocused();
       if (keyboard) {
@@ -293,6 +332,7 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       await press(button(page, a.next));
       await expect(title(page, 3)).toBeFocused();
       expect(await versions()).toEqual([{ status: "draft", preset_id: "glass" }]);
+      expect(await savedColors()).toEqual(["#1f2a44", "#d2d4da"]);
       await check("paso 3, computadora");
       const login = main(page).locator("figure").first();
       await expect(login).toContainText("Scalia HR");
@@ -320,6 +360,111 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       await expect(main(page)).not.toContainText(a.invite.heading);
       expect(own(problems())).toEqual([]);
     });
+
+  test("los colores del paso 1: «Dejar los colores como están» vuelve a los de antes, y con otro logo los elegidos se quedan", async ({ page }) => {
+    const problems = watchPage(page);
+    await openProtected(page, ASSISTANT);
+    expect(await offered(page)).toEqual(["keep", "blue", "teal", "wine"].map((id) => a.colors.names[id as "keep"]));
+    await expect(notes(page)).toHaveText(a.colors.notFromLogo);
+    await pickWhole(page, "logo_light", await logoFile(LOGOS["navy alone"]));
+    await expect(palette(page, "neutral")).toBeVisible();
+    expect(await offered(page)).toEqual(["keep", "logo", "bar", "neutral"].map((id) => a.colors.names[id as "keep"]));
+    await palette(page, "neutral").check();
+    await button(page, a.next).click();
+    await expect(title(page, 2)).toBeFocused();
+    expect(await savedColors()).toEqual(["#0b1f4b", "#e2e8f0"]);
+    await button(page, a.previous).click();
+    await expect(palette(page, "neutral")).toBeChecked();
+    await palette(page, "keep").check();
+    await button(page, a.next).click();
+    await expect(title(page, 2)).toBeFocused();
+    expect(await savedColors()).toEqual([null, null]);
+
+    await button(page, a.previous).click();
+    await palette(page, "neutral").check();
+    await pickWhole(page, "logo_light", await logoFile(LOGOS["green with gray letters"]));
+    await expect(chosen(page)).toHaveText(a.colors.names.mine);
+    expect(await offered(page)).toEqual(["keep", "logo", "bar", "neutral", "mine"].map((id) => a.colors.names[id as "keep"]));
+    await button(page, a.next).click();
+    await expect(title(page, 2)).toBeFocused();
+    expect(await savedColors()).toEqual(["#0b1f4b", "#e2e8f0"]);
+    expect(own(problems())).toEqual([]);
+  });
+
+  test("lo que el logo dice de los colores, con cada logo, en claro y oscuro, y no impide seguir", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 360, height: HEIGHTS[360] });
+    await openProtected(page, ASSISTANT);
+    const { colors } = a;
+    for (const { logo: file, pick, says } of [
+      { logo: shapes(["#facc15"]), pick: "keep", says: [colors.moved(1), colors.loss.main("none")] },
+      { logo: LOGOS["an orange symbol with black letters"], pick: "logo", says: [colors.moved(1), colors.loss.part("add")] },
+      { logo: LOGOS["the same on a white ground"], pick: "neutral", says: [colors.moved(1), colors.loss.box("none")] },
+      { logo: LOGOS.black, pick: "logo", says: [] },
+      { logo: LOGOS.white, pick: "keep", says: [colors.notFromLogo, colors.loss.main("none")] },
+    ] as const) {
+      await pickWhole(page, "logo_light", await logoFile(file));
+      await palette(page, pick).check();
+      // The rest is what only a screen reader hears.
+      await expect.poll(async () => (await notes(page).locator("p:not(.sr-only)").allInnerTexts()).join("|")).toBe(says.join("|"));
+      for (const theme of says.length > 0 ? THEMES : []) {
+        await setTheme(page, theme);
+        await expectNoWcagViolations(page, `asistente de «Tema», ${says.join(" ")}`);
+        await expectNoSideScroll(page, `${says.join(" ")} ${theme}`);
+      }
+    }
+    // The white logo where the light backgrounds' goes, and a dark one in the other: each in the other's place.
+    await button(page, a.logo.addDark).click();
+    await pickWhole(page, "logo_dark", await logoFile(LOGOS["navy alone"]));
+    await expect(notes(page)).toHaveText(colors.swapped);
+    expect(await offered(page)).toEqual([colors.names.keep]);
+    await expectNoWcagViolations(page, "asistente de «Tema», los logos al revés");
+    await button(page, a.next).click();
+    await expect(title(page, 2)).toBeFocused();
+  });
+
+  test("los controles con palabras cortas conservan su nombre completo, y al cerrar el recorte se oye que la imagen se sube", async ({ page }) => {
+    await installVirtualReader(page);
+    await openProtected(page, ASSISTANT);
+    const { label } = t.images.spaces.logo_light;
+    const space = slot(page, "logo_light");
+    const picker = space.getByRole("button", { name: `Subir: ${label}`, exact: true });
+    await expect(space.locator("label")).toHaveText("Subir");
+    const reader = new VirtualReader(page, "asistente-tema-logo");
+    await reader.start("el asistente");
+    // The upload waits, so what is said of it is not over at once.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/api\/theme\/images\//, async (route) => {
+      if (route.request().method() === "PUT") await held;
+      await route.continue();
+    });
+    await picker.setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logo() });
+    const crop = dialog(page, `Recortar: ${label}`);
+    for (const [name, shown, value] of [
+      ["Ancho del recuadro", "Ancho", "640 px"],
+      ["Alto del recuadro", "Alto", "160 px"],
+      ["Posición de izquierda a derecha", "Posición de izquierda a derecha", "a 0 px del borde izquierdo"],
+      ["Posición de arriba a abajo", "Posición de arriba a abajo", "a 0 px del borde de arriba"],
+    ] as const) {
+      const slider = crop.getByRole("slider", { name, exact: true });
+      await expect(slider).toHaveAttribute("aria-valuetext", value);
+      await expect(crop.locator(`label[for="${await slider.getAttribute("id")}"]`)).toHaveText(shown);
+    }
+    await expectNoWcagViolations(page, "asistente de «Tema», el recorte del logo");
+    await reader.take("se abre el recorte");
+    await crop.getByRole("button", { name: t.images.crop.whole, exact: true }).press("Enter");
+    await expect(space.locator("[aria-live]")).toHaveText(t.images.uploading);
+    // A page under a modal is inert, and what changes in it is not said.
+    await expect(page.locator("dialog:modal")).toHaveCount(0);
+    expect((await reader.take("se cierra el recorte")).join("\n")).toContain(`polite: ${t.images.uploading}`);
+    release();
+    await expect(space.locator("[aria-live]")).toHaveText(/^Guardamos /, { timeout: 30_000 });
+    const remove = space.getByRole("button", { name: `Quitar: ${label}`, exact: true });
+    await expect(remove).toHaveText("Quitar");
+    await expectNoWcagViolations(page, "asistente de «Tema», el logo puesto");
+  });
 
   // Before admin-center/theme/loading.tsx the page asked for sometimes never came, more on a slow processor: held in 5 of
   // 21 tries to the assistant and in 7 of 10 back. Four of each, from a page loaded in full: every one arrives.
