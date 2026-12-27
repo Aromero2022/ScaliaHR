@@ -402,9 +402,9 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       { logo: shapes(["#facc15"]), pick: "keep", says: [colors.moved(1), colors.loss.main("none")] },
       { logo: LOGOS["an orange symbol with black letters"], pick: "logo", says: [colors.moved(1), colors.loss.part("add")] },
       { logo: LOGOS["the same on a white ground"], pick: "neutral", says: [colors.moved(1), colors.loss.box("none")] },
-      // White letters: on the light bar there was, on the palette's own, and not on its dark one.
+      // White letters: on the light bar there was, on the light gray of a palette, and not on a dark one.
       { logo: withLetters("#15803d"), pick: "keep", says: [colors.loss.part("none")] },
-      { logo: withLetters("#15803d"), pick: "logo", says: [colors.loss.part("none")] },
+      { logo: withLetters("#15803d"), pick: "neutral", says: [colors.loss.part("none")] },
       { logo: withLetters("#15803d"), pick: "bar", says: [] },
       { logo: LOGOS.black, pick: "logo", says: [] },
       { logo: LOGOS.white, pick: "keep", says: [colors.notFromLogo, colors.loss.main("none")] },

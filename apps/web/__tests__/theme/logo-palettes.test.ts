@@ -30,6 +30,8 @@ async function read(file: Buffer): Promise<LogoColors> {
 const rgba = (hex: string, alpha = 255) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), alpha];
 /** A logo of one color, as readLogo() gives it. */
 const plain = (color: string, gray = false): LogoColors => ({ main: color, parts: [color], pale: null, colors: [color], gray, whiteGround: false });
+/** And a white one. */
+const WHITE_LOGO: LogoColors = { ...UNREAD, main: "#ffffff", parts: ["#ffffff"], pale: "#ffffff" };
 const offered = (light: LogoColors | null, dark: LogoColors | null = null) => logoPalettes(STYLES, light, dark);
 const brief = (palettes: readonly LogoPalette[]) => palettes.map(({ id, primary, secondary }) => [id, primary, secondary]);
 /** The bars a palette may put on the screen in light mode: its own, or the six styles'. */
@@ -108,6 +110,14 @@ describe("what is read of a logo", () => {
     expect(row([[29, 78, 216, 255], 98], [[17, 17, 17, 255], 2], [CLEAR, 10])).toMatchObject({ parts: ["#1d4ed8"] });
   });
 
+  it("takes for white or nearly so what is 180 or more on the three channels, from 4 % of what is drawn, touching no other color", () => {
+    const beside = (color: number[], n = 10) => row([rgba("#1d4ed8"), 100 - n], [CLEAR, 1], [[...color, 255], n]).pale;
+    expect(beside([180, 180, 180])).toBe("#b4b4b4");
+    for (const color of [[179, 255, 255], [255, 179, 255], [255, 255, 179]]) expect(beside(color), String(color)).toBeNull();
+    expect([beside([255, 255, 255], 4), beside([255, 255, 255], 3)]).toEqual(["#ffffff", null]);
+    expect(row([rgba("#1d4ed8"), 90], [rgba("#ffffff"), 10]).pale).toBeNull();
+  });
+
   it("takes a plain area for a color of its own when there is more of it than of the darker color it is a tint of", async () => {
     const most = async (light: string, dark: string) => read(await logoFile(shapes([...Array<string>(6).fill(light), dark])));
     const lightGray = await most("#d1d5db", "#000000");
@@ -161,7 +171,7 @@ describe("what is read of a logo", () => {
     // Letters so thin that they are under 2 % of the image are still what it draws.
     const thin = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="100%" height="100%" fill="#ffffff"/><path d="M40 50H140" stroke="#b91c1c" stroke-width="4"/></svg>`;
     expect(await read(await logoFile(thin))).toMatchObject({ main: "#b91c1c", colors: ["#b91c1c"], whiteGround: true });
-    expect(await read(await logoFile(LOGOS.white))).toEqual({ ...UNREAD, main: "#ffffff", parts: ["#ffffff"], pale: "#ffffff" });
+    expect(await read(await logoFile(LOGOS.white))).toEqual(WHITE_LOGO);
     expect((await read(await logoFile(LOGOS["white on a full blue ground"]))).whiteGround).toBe(false);
     expect(await read(await logoFile(shapes([], "#ffffff"))), "a blank page").toEqual(UNREAD);
   });
@@ -204,7 +214,7 @@ describe("the palettes (the user's rules)", () => {
   it.each([
     ["none", null],
     ["one that cannot be read", UNREAD],
-    ["a white one", { ...UNREAD, main: "#ffffff", parts: ["#ffffff"] }],
+    ["a white one", WHITE_LOGO],
   ])("the three fixed ones, and only them, with %s", (_, logo) => {
     expect(brief(offered(logo))).toEqual(FIXED);
     expect(offered(logo).every(({ from }) => from === null)).toBe(true);
@@ -220,7 +230,7 @@ describe("the palettes (the user's rules)", () => {
   it("come from the logo for light backgrounds, or from the dark one's when it is the only one; with both, a dark bar shows the other", () => {
     expect(brief(offered(null, plain("#facc15")))).toEqual(brief(offered(plain("#facc15"))));
     // Navy is not seen on a dark bar; its white version is.
-    const white = { ...UNREAD, main: "#ffffff", parts: ["#ffffff"] };
+    const white = WHITE_LOGO;
     expect(brief(offered(plain("#0b1f4b"), white))).toEqual([["logo", "#0b1f4b", null], ["bar", "#0b1f4b", "#040c1e"], ["neutral", "#0b1f4b", CHARCOAL]]);
   });
 
@@ -233,7 +243,7 @@ describe("the palettes (the user's rules)", () => {
   });
 
   it("none with the logos in each other's place, where no bar shows them (the user's answer 3 of 2026-12-27)", () => {
-    const white = { ...UNREAD, main: "#ffffff", parts: ["#ffffff"] };
+    const white = WHITE_LOGO;
     expect(offered(white, plain("#0b1f4b"))).toEqual([]);
     expect(offered(plain("#facc15"), plain("#0b1f4b"))).toEqual([]);
   });
@@ -354,16 +364,18 @@ describe("why a logo is not seen whole on a bar (the user's answer 2 of 2026-12-
       expect(logoLoss("#ffffff", navy, letters)).toBeNull();
     });
 
-    it("not when it is seen by what is around it: white inside a color, an outline, or a shape beside another", async () => {
+    it("not when it is seen by a color it touches: white inside it, a halo, a card or a pale ground under it, or a shape at its side", async () => {
       const inside = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100">${body}</svg>`;
-      const outline = '<g stroke="#ffffff" stroke-width="6" fill="#15803d"><rect x="20" y="20" width="60" height="60"/><rect x="120" y="20" width="60" height="60"/><rect x="220" y="20" width="60" height="60"/></g>';
-      for (const source of [LOGOS["white on a full blue ground"], inside(outline), shapes(["#ffffff", "#15803d", "#ffffff"]), inside('<circle cx="50" cy="50" r="45" fill="#15803d"/><circle cx="50" cy="50" r="25" fill="#ffffff"/>')])
+      const halo = [20, 120, 220].map((x) => `<rect x="${x}" y="20" width="60" height="60" fill="#ffffff"/><rect x="${x + 8}" y="28" width="44" height="44" fill="#15803d"/>`).join("");
+      const card = '<rect x="10" y="10" width="180" height="80" rx="20" fill="#ffffff"/><rect x="25" y="18" width="150" height="64" fill="#15803d"/>';
+      const ground = '<rect width="400" height="100" fill="#fef3c7"/><rect x="50" y="12" width="300" height="76" fill="#0b1f4b"/>';
+      for (const source of [LOGOS["white on a full blue ground"], inside(halo), inside(card), inside(ground), shapes(["#ffffff", "#15803d", "#ffffff"]), inside('<circle cx="50" cy="50" r="45" fill="#15803d"/><circle cx="50" cy="50" r="25" fill="#ffffff"/>')])
         expect(await lost(source, STYLE_BARS), source).toEqual(STYLE_BARS.map(() => null));
     });
 
-    it("nor a part so small that it is noise, a color that is seen, or a logo on a white ground", async () => {
-      const dot = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect x="10" y="10" width="200" height="80" fill="#15803d"/><rect x="300" y="40" width="20" height="20" fill="#ffffff"/></svg>`;
-      expect(await lost(dot, ["#ffffff"])).toEqual([null]);
+    it("nor on a bar that is light and dark enough for it, nor another light color, nor in the logos of the prototype", async () => {
+      expect(barLogoVariant("#888888")).toBe("light");
+      expect(await lost(withLetters("#0b1f4b"), ["#888888"])).toEqual([null]);
       // As before: on a light bar, vivid letters are not said to be lost.
       for (const letters of ["#facc15", "#38bdf8", "#9ca3af"]) expect(await lost(withLetters("#0b1f4b", letters), ["#ffffff"]), letters).toEqual([null]);
       for (const name of Object.keys(LOGOS) as LogoName[]) expect(await lost(LOGOS[name], STYLE_BARS), name).not.toContain("part");

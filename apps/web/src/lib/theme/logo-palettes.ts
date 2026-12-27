@@ -40,7 +40,7 @@ export interface LogoColors {
   main: string | null;
   /** Every color with a part of it to lose sight of, the main one included. */
   parts: readonly string[];
-  /** White, or so light that it is nearly white, with nothing around it: the letters that a light bar hides. Null: there is none. */
+  /** White, or so light that it is nearly white, and touching no other color: the letters that a light bar hides. Null: there is none. */
   pale: string | null;
   /** What palettes are made of, at most two, the most used first: black and gray only when it has no other. */
   colors: readonly string[];
@@ -84,31 +84,39 @@ interface Pixels {
 }
 
 /**
- * The color of what is white or nearly so and has nothing around it, or null when it is under a part of the `total` that
- * is drawn. Every run of it goes from nothing to nothing, in its row and in its column: white inside a color, around it
- * or at its side is seen by that color.
+ * The color of what is white or nearly so and touches no other color, or null when it is under a part of the `total`
+ * that is drawn. It is taken by pieces, each one whole: white inside a color, around it or at its side, and a pale ground
+ * with the logo on it, are seen by that color.
  */
 function paleAlone({ data, width, height }: Pixels, total: number): string | null {
-  const clear = (pixel: number) => data[4 * pixel + 3]! < 128;
-  const pale = (pixel: number) => !clear(pixel) && data[4 * pixel]! >= PALE && data[4 * pixel + 1]! >= PALE && data[4 * pixel + 2]! >= PALE;
-  /** In how many of the two directions each pixel is so. */
-  const alone = new Uint8Array(width * height);
-  const scan = (first: number, step: number, length: number) => {
-    for (let at = 0, start = 0; at <= length; at++) {
-      if (at < length && pale(first + at * step)) continue;
-      if ((start === 0 || clear(first + (start - 1) * step)) && (at === length || clear(first + at * step))) for (let k = start; k < at; k++) alone[first + k * step]!++;
-      start = at + 1;
-    }
+  const kindOf = (pixel: number) => {
+    const at = 4 * pixel;
+    return data[at + 3]! < 128 ? "clear" : data[at]! >= PALE && data[at + 1]! >= PALE && data[at + 2]! >= PALE ? "pale" : "color";
   };
-  for (let y = 0; y < height; y++) scan(y * width, 1, width);
-  for (let x = 0; x < width; x++) scan(x, width, height);
-  let n = 0;
+  const taken = new Uint8Array(width * height);
   const sum: [number, number, number] = [0, 0, 0];
-  alone.forEach((directions, pixel) => {
-    if (directions < 2) return;
-    n++;
-    sum.forEach((_, channel) => (sum[channel]! += data[4 * pixel + channel]!));
-  });
+  let n = 0;
+  for (let first = 0; first < taken.length; first++) {
+    if (taken[first] || kindOf(first) !== "pale") continue;
+    taken[first] = 1;
+    // It grows while it is walked, by the four sides of each pixel.
+    const piece = [first];
+    let alone = true;
+    for (const pixel of piece) {
+      const x = pixel % width;
+      for (const side of [x > 0 ? pixel - 1 : -1, x < width - 1 ? pixel + 1 : -1, pixel - width, pixel + width]) {
+        if (side < 0 || side >= taken.length || taken[side]) continue;
+        const kind = kindOf(side);
+        if (kind === "color") alone = false;
+        if (kind !== "pale") continue;
+        taken[side] = 1;
+        piece.push(side);
+      }
+    }
+    if (!alone) continue;
+    n += piece.length;
+    for (const pixel of piece) sum.forEach((_, channel) => (sum[channel]! += data[4 * pixel + channel]!));
+  }
   return n > 0 && n >= SHARE.part * total ? hexOf([Math.round(sum[0] / n), Math.round(sum[1] / n), Math.round(sum[2] / n)]) : null;
 }
 
@@ -183,8 +191,7 @@ export function readLogo({ data, width, height }: Pixels): LogoColors {
     // With so many colors that none is a main one, the one there is most of.
     main: mostlyWhite ? WHITE : (found[0]?.hex ?? null),
     parts: [...(mostlyWhite ? [WHITE] : []), ...seen(SHARE.part)],
-    // On a white ground of its own, what is nearly white is as faint as in the file.
-    pale: whiteGround ? null : paleAlone({ data, width, height }, drawn + white),
+    pale: paleAlone({ data, width, height }, drawn + white),
     colors: (bright.length > 0 ? bright : main).slice(0, bright.length > 0 ? 2 : 1),
     gray: main.length > 0 && bright.length === 0,
     whiteGround,
