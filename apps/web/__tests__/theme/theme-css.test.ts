@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CONTRAST_STORAGE_KEY, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "@/lib/theme/boot-script";
 import { ThemeValueError, themeCss } from "@/lib/theme/css";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
 import { DEFAULT_THEME_ATTRIBUTES, DEFAULT_THEME_CSS } from "@/lib/theme";
@@ -19,7 +18,7 @@ import {
   TRANSLUCENT_TOKENS,
 } from "@/lib/theme/tokens";
 
-/** D40: how a preset becomes CSS, what the boot script may change, and the Tailwind contract. */
+/** D40: how a preset becomes CSS, and the Tailwind contract. What the server puts on <html> is preferences/root-layout.test.ts's. */
 
 const withColor = (token: string, value: string): ThemePreset => ({
   ...clean,
@@ -193,6 +192,40 @@ describe("Tailwind contract in globals.css (D40)", () => {
     expect(globals).toMatch(/:focus-visible\s*{\s*outline: 2px solid var\(--theme-focus\);/);
   });
 
+  it("drops motion to zero for the person's «Reducir siempre» too, with the values of the media query and no way back (PR 7h-1)", () => {
+    const css = globals.replace(/\/\*[\s\S]*?\*\//g, "");
+    const zero = "--motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms;";
+    const bodies = (selector: string) =>
+      [...css.matchAll(new RegExp(`(?:^|[{};])\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^{}]*)\\}`, "g"))].map((m) => m[1].trim().replace(/\s+/g, " "));
+    expect(bodies(':root[data-motion="reduce"]')).toEqual([zero]);
+    expect(css.match(/@media \(prefers-reduced-motion: reduce\) \{\s*:root \{([^}]*)\}/)![1].trim().replace(/\s+/g, " ")).toBe(zero);
+    expect(bodies(':root[data-motion="reduce"] .skeleton-block')).toEqual(["background-image: none; animation: none;"]);
+    // Tailwind's own variant keeps asking the device, and also looks at the preference.
+    expect(css).toMatch(
+      /@custom-variant motion-safe \{\s*@media \(prefers-reduced-motion: no-preference\) \{\s*&:where\(:root:not\(\[data-motion="reduce"\]\) \*\) \{\s*@slot;\s*\}\s*\}\s*\}/,
+    );
+    // The attribute has one value; nothing turns motion on for whoever asked the device to reduce it.
+    expect(new Set([...css.matchAll(/\[data-motion[^\]]*\]/g)].map((m) => m[0]))).toEqual(new Set(['[data-motion="reduce"]']));
+    expect(new Set([...css.matchAll(/\[data-transparency[^\]]*\]/g)].map((m) => m[0]))).toEqual(new Set(['[data-transparency="reduce"]']));
+  });
+
+  it("no rule of a person's preference defines a color: they come from the theme's tokens alone (D41, PR 7h-1)", () => {
+    const css = globals.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{};]*\[data-(?:motion|transparency)="reduce"\][^{};]*)\{([^{}]*)\}/g)].filter((m) => !m[1].includes(":where("));
+    expect(rules.map((m) => m[1].trim())).toEqual([
+      ':root[data-motion="reduce"]',
+      ':root[data-motion="reduce"] .skeleton-block',
+      ':root[data-preset="glass"][data-transparency="reduce"]',
+      ':root[data-transparency="reduce"] [data-glass-preview]',
+    ]);
+    for (const [, selector, body] of rules) {
+      expect(body, selector).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch|oklab|color-mix)a?\(|--theme-[a-z0-9-]+\s*:|--color-/i);
+      for (const property of body.split(";").map((d) => d.slice(0, d.indexOf(":")).trim()).filter(Boolean)) {
+        expect(property, selector).toMatch(/^(--motion-(fast|base|slow)|background-image|animation|--glass-(display|canvas|surface|strip|filter))$/);
+      }
+    }
+  });
+
   it("rings focus on the header bar in the bar's text color, but not inside the ⌘K dialog (PR 7d)", () => {
     expect(globals).toMatch(/\[data-app-header\] :focus-visible:not\(dialog \*\)\s*{\s*outline-color: var\(--theme-on-header\);\s*}/);
     // Every app header is the bar the rule reaches: it carries the attribute and the header color.
@@ -205,42 +238,5 @@ describe("Tailwind contract in globals.css (D40)", () => {
       expect(tag, file).toContain("data-app-header");
       expect(tag, file).toMatch(/\bbg-header\b/);
     }
-  });
-});
-
-describe("theme boot script (D40)", () => {
-  type Stored = Record<string, string | null>;
-  function run(stored: Stored | "throws") {
-    const attributes: Record<string, string> = { "data-theme": "system", "data-contrast": "auto" };
-    const localStorage = {
-      getItem(key: string) {
-        if (stored === "throws") throw new Error("blocked");
-        return stored[key] ?? null;
-      },
-    };
-    const document = { documentElement: { setAttribute: (k: string, v: string) => (attributes[k] = v) } };
-    new Function("window", "document", THEME_BOOT_SCRIPT)({ localStorage }, document);
-    return attributes;
-  }
-
-  it("applies a stored choice before the first paint", () => {
-    expect(run({ [THEME_STORAGE_KEY]: "dark", [CONTRAST_STORAGE_KEY]: "more" })).toEqual({
-      "data-theme": "dark",
-      "data-contrast": "more",
-    });
-  });
-
-  it("ignores anything outside the listed values and survives blocked storage", () => {
-    expect(run({ [THEME_STORAGE_KEY]: '"><script>', [CONTRAST_STORAGE_KEY]: "less" })).toEqual({
-      "data-theme": "system",
-      "data-contrast": "auto",
-    });
-    expect(run({})).toEqual({ "data-theme": "system", "data-contrast": "auto" });
-    expect(run("throws")).toEqual({ "data-theme": "system", "data-contrast": "auto" });
-  });
-
-  it("is small and touches nothing but the two attributes", () => {
-    expect(THEME_BOOT_SCRIPT.length).toBeLessThan(400);
-    expect(THEME_BOOT_SCRIPT).not.toMatch(/innerHTML|eval|fetch|cookie|src=/);
   });
 });

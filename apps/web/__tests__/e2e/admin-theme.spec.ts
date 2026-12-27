@@ -101,14 +101,14 @@ import sharp from "sharp";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
 import { barLogoVariant } from "../../src/lib/theme/bar-logo";
-import { CONTRAST_STORAGE_KEY } from "../../src/lib/theme/boot-script";
 import { THEME_IMAGE_SPACES, type ThemeImageSpace } from "../../src/lib/theme/image-spaces";
 import { GLASS_LAYER, GLASS_VARIANTS, paintedColors, withGlassVariant, type GlassVariant } from "../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId, type ThemePreset } from "../../src/lib/theme/tokens";
 import { ANIMATED_SVGS, EMPTY_SVGS, STILL_SVGS, animatedPng, pngText } from "../storage/image-fixtures";
 import { expectNoWcagViolations } from "./support/axe";
-import { artifactsDir, storageStatePath } from "./support/env";
+import { setStoredPreferences } from "./support/display-preferences";
+import { artifactsDir, e2eAccounts, storageStatePath } from "./support/env";
 import { SOLID, expectLayer, expectNoSideScroll, layer, measure, record, shape, shown } from "./support/glass";
 import {
   FRAMED,
@@ -1742,10 +1742,10 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       expect(await layer(page), "forced colors").toEqual(SOLID);
       expect(asked, "the image is not asked for with forced colors").toEqual([]);
 
-      // The app's own high contrast (stored in the browser, applied before the first paint): no layer, nothing asked.
-      // The setting is stored first and the page is left before forced colors end: a page still open would draw
-      // its layer again at that moment, and ask for the image.
-      await page.evaluate((key) => localStorage.setItem(key, "more"), CONTRAST_STORAGE_KEY);
+      // The app's own high contrast (PR 7h-1: the person's «Más contraste», which the server writes on <html>): no
+      // layer, nothing asked. The choice is stored first and the page is left before forced colors end: a page still
+      // open would draw its layer again at that moment, and ask for the image.
+      await setStoredPreferences(e2eAccounts().accounts.empleada.userId, { contrast: "more" });
       await page.goto("about:blank");
       await page.emulateMedia({ forcedColors: "none", reducedMotion: "reduce" });
       expect(asked, "nothing asked while leaving forced colors").toEqual([]);
@@ -1760,7 +1760,21 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       // Another hash, or another file: the 404 of a file that does not exist (asked from the app's page, still solid).
       expect(await fetched(page, `/api/brand/${image.fileId}/${"0".repeat(64)}`)).toEqual(NOT_FOUND);
       expect(await fetched(page, `/api/brand/00000000-0000-4000-8000-000000000000/${image.sha256}`)).toEqual(NOT_FOUND);
-      await page.evaluate((key) => localStorage.removeItem(key), CONTRAST_STORAGE_KEY);
+
+      // PR 7h-1: «Reducir transparencia», the person's own: the same, and with Glass published their screen offers it.
+      asked.length = 0;
+      await setStoredPreferences(e2eAccounts().accounts.empleada.userId, { transparency: "reduce" });
+      for (const own of ["/dashboard", "/profile/appearance"]) {
+        await openProtected(page, own);
+        expect(await page.evaluate(() => document.documentElement.getAttribute("data-transparency"))).toBe("reduce");
+        expect(await layer(page), `${own}: the person's own reduced transparency`).toEqual(SOLID);
+      }
+      await expect(
+        page.getByRole("group", { name: messages.appearance.fields.transparency.legend }).getByRole("radio", { name: messages.appearance.fields.transparency.options.reduce }),
+      ).toBeChecked();
+      await expectNoWcagViolations(page, "apariencia con Glass publicado y transparencia reducida 1280px");
+      expect(asked, "the image is not asked for with the person's own reduced transparency").toEqual([]);
+      await setStoredPreferences(e2eAccounts().accounts.empleada.userId, null);
 
       // The image does not arrive (a 404 at its address): the layer stays, over the theme's gradient, and every text keeps its contrast.
       serve.status = 404;
@@ -1780,6 +1794,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       const gradient = await withoutPhoto(page, "[data-glass-image]", () => strip(page));
       expect(distance(await strip(page), gradient), "the gradient alone beside the pane").toBeLessThan(1);
     } finally {
+      await setStoredPreferences(e2eAccounts().accounts.empleada.userId, null);
       await employee.done();
     }
   });

@@ -18,10 +18,6 @@ const ALLOWED: Record<string, string> = {
   // when one does, it loads the next page in full.
   "lib/tenant/actions.ts": "switchTenant: global layout change, no caller",
   "lib/admin/create-tenant.ts": "createTenant: global layout change, no caller",
-  // After the session changes they go to another page (push) and refresh the router's cache of the old one.
-  "app/login/login-form.tsx": "signs in, then goes to /dashboard",
-  "app/(protected)/mfa/verify/page.tsx": "verifies the factor, then goes to the next page",
-  "components/navigation/app-navigation.tsx": "signs out, then goes to /login",
   // D68 (PR 6a): a saved zone revalidates the tenant's cached zone (D42) after the commit; the screen that called it
   // loads in full right after (fullReload in components/company-settings-form.tsx), so the page it renders is not kept.
   "app/(protected)/admin-center/company-settings/actions.ts": "saved zone: the tenant's cached zone, then a full load",
@@ -56,8 +52,15 @@ describe("no action renders the page it was called from again (D59, PR 7)", () =
     }
     expect(files.get("lib/tenant/actions.ts")).toMatch(/revalidatePath\("\/", "layout"\)/);
     expect(files.get("lib/admin/create-tenant.ts")).toMatch(/revalidatePath\("\/", "layout"\)/);
-    for (const rel of ["app/login/login-form.tsx", "app/(protected)/mfa/verify/page.tsx", "components/navigation/app-navigation.tsx"]) {
-      expect(files.get(rel), rel).toMatch(/router\.push\(.*\);\s*router\.refresh\(\)/);
+    // D18 (PR 7h-1): the three that change the session (sign-in, the MFA step, sign-out) are no longer exceptions. The
+    // next page comes in full, so <html> carries the theme and the preferences of whoever has the session now.
+    for (const [rel, call] of [
+      ["app/login/login-form.tsx", 'fullNavigate("/dashboard");'],
+      ["app/(protected)/mfa/verify/page.tsx", 'fullNavigate(safeNextPath(searchParams.get("next")));'],
+      ["components/navigation/app-navigation.tsx", 'fullNavigate("/login");'],
+    ]) {
+      expect(files.get(rel), rel).toContain(call);
+      expect(files.get(rel), rel).not.toMatch(/router\.refresh/);
     }
     const companySettings = files.get("app/(protected)/admin-center/company-settings/actions.ts") ?? "";
     expect(revalidations(companySettings)).toEqual(["revalidateTag"]);

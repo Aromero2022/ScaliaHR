@@ -8,7 +8,7 @@ import { SUITE_ADMIN_KEYS, e2eAccounts, fillSecret, signIn, storageStatePath } f
 import { THEMES, setTheme, watchPage } from "./support/pages";
 
 /**
- * D68 (PR 6b-3): the setup signs in 21 accounts (22 since PR 6d-1, 23 since PR 6d-2, 26 since PR 6e-3, 27 since D73's PR 127, 28 since PR 7c, 29 since PR 7f-3), more than the 20
+ * D68 (PR 6b-3): the setup signs in 21 accounts (22 since PR 6d-1, 23 since PR 6d-2, 26 since PR 6e-3, 27 since D73's PR 127, 28 since PR 7c, 29 since PR 7f-3, 31 since PR 7h-1), more than the 20
  * a minute an IP gets (login_ip, D28, a fixed window). When the login form refuses with the limiter's own text, the setup
  * waits the seconds that text gives, from the moment it signed in, and signs in once more. Any other failure fails the
  * login as before.
@@ -122,7 +122,8 @@ test("login de escritorCampos con MFA: verifica el código TOTP y llega al inici
 
 // D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA; PR 6b: the manager of the Home's «Tomar acción»;
 // D66 (PR 5f): the person a stalled step is reassigned to; PR 5h: the approver of the changes that wait for approval.
-for (const key of ["aprobador", "delegada", "jefe", "reasignada", "aprobadoraCambios"] as const) {
+// D18 (PR 7h-1): the person who changes their own «Apariencia».
+for (const key of ["aprobador", "delegada", "jefe", "reasignada", "aprobadoraCambios", "preferencias"] as const) {
   test(`login de ${key}: llega al inicio sin MFA`, async ({ page }) => {
     const problems = watchPage(page);
     await page.goto("/login");

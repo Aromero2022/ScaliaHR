@@ -14,6 +14,8 @@ import * as path from "path";
  *                  theirs; no RBP key applies, since everyone may have items
  *   profile/notifications/* – each person's own notices (D59, PR 4): RLS lets
  *                  them read and write only their own rows, like the profile
+ *   profile/appearance/* – how each person sees the app (D18, PR 7h-1): RLS
+ *                  lets them read and write only their own row
  *   profile/password/page.tsx – each person's own password (D68, PR 6b-2): the
  *                  action (app/password-change/actions.ts) takes no id and
  *                  changes only the session's own account
@@ -33,6 +35,8 @@ const ALLOWLIST = new Set([
   "inbox/actions.ts",
   "profile/notifications/page.tsx",
   "profile/notifications/actions.ts",
+  "profile/appearance/page.tsx",
+  "profile/appearance/actions.ts",
   "profile/password/page.tsx",
   "admin-center/page.tsx",
 ]);

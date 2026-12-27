@@ -34,6 +34,9 @@ const { svc, anon } = world;
 // D68 (PR 6b-1): so does its login policy (one row per tenant).
 const REAL_ROW_TABLES = new Set(["users", "user_tenant_memberships", "tenant_modules", "tenant_login_policies"]);
 
+// D18 (PR 7h-1): tables whose migration gives the service key nothing (D77). Nobody but the person reads them.
+const SERVICE_ROLE_REFUSED = new Set(["user_display_preferences"]);
+
 interface TenantCtx {
   tenantId: string;
   authUserId: string;
@@ -423,11 +426,19 @@ describe.each(TABLES)("tenant isolation on public.%s", (table) => {
     expectDeniedOrEmpty(result, `anon read ${table}`);
   });
 
-  it("service_role reads rows of every tenant", async () => {
+  it(`service_role ${SERVICE_ROLE_REFUSED.has(table) ? "is refused, and the rows of both tenants are there" : "reads rows of every tenant"}`, async () => {
     const { data, error } = await svc
       .from(table)
       .select("tenant_id")
       .in("tenant_id", [tenantA.tenantId, tenantB.tenantId]);
+    if (SERVICE_ROLE_REFUSED.has(table)) {
+      expect(error?.code).toBe("42501");
+      expect(data).toBeNull();
+      // Read with the tests' own connection, so an empty table cannot pass for a refusal.
+      expect(await countTenantRows(table, tenantA.tenantId)).toBe(1);
+      expect(await countTenantRows(table, tenantB.tenantId)).toBe(1);
+      return;
+    }
     expect(error).toBeNull();
     expect(new Set((data ?? []).map((r) => r.tenant_id))).toEqual(
       new Set([tenantA.tenantId, tenantB.tenantId]),

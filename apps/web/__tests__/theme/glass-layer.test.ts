@@ -19,7 +19,7 @@ import { type ColorSet, SURFACE_TOKENS } from "@/lib/theme/tokens";
  * company's brand colors (brand.ts) and the database's check of the primary color already hold.
  *
  * PR 7f-2: the company's image lies over the gradient with a fixed framing, and the editor's preview draws the
- * same layer on boxes of its own, with the same values and the same four ways to turn it off.
+ * same layer on boxes of its own, with the same values and the same ways to turn it off (five since PR 7h-1).
  *
  * PR 7f-3: the variants «Tarjetas» and «Intenso» (the last block). The values of the three are glass-variant.ts's,
  * and «Intenso»'s corrected colors are held in glass-variant.test.ts.
@@ -123,13 +123,15 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     });
   }
 
-  it("turns everything opaque with prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast", () => {
+  it("turns everything opaque with prefers-reduced-transparency, with prefers-contrast, with forced colors, with the app's own high contrast and with the person's «Reducir transparencia»", () => {
     const off = { "--glass-display": "none", "--glass-canvas": "var(--theme-canvas)", "--glass-surface": "var(--theme-surface)", "--glass-strip": "transparent", "--glass-filter": "none" };
     // Every other preset has the same five values (PR 7f-3: the strips are not drawn either), so the layer's boxes never show in them.
     expect(rule(":root")).toEqual(off);
     expect(rule(':root[data-preset="glass"]', "(prefers-reduced-transparency: reduce)")).toEqual(off);
     expect(rule(':root[data-preset="glass"][data-contrast="auto"]', "(prefers-contrast: more)")).toEqual(off);
     expect(rule(':root[data-preset="glass"][data-contrast="more"]')).toEqual(off);
+    // PR 7h-1: the same values as the high contrast, one by one.
+    expect(rule(':root[data-preset="glass"][data-transparency="reduce"]')).toEqual(rule(':root[data-preset="glass"][data-contrast="more"]'));
     expect(rule(':root[data-preset="glass"]', "(forced-colors: active)")).toEqual(off);
     // The two with the specificity of the rule that turns the layer on come after it.
     const on = globals.indexOf(':root[data-preset="glass"] {');
@@ -268,6 +270,7 @@ describe("Glass in the editor's preview (D18, D40, PR 7f-2)", () => {
 
   it("turns off as the page's layer does, for the person who looks at the editor, whatever preset the page has", () => {
     expect(rule(':root[data-contrast="more"] [data-glass-preview]')).toEqual(off);
+    expect(rule(':root[data-transparency="reduce"] [data-glass-preview]')).toEqual(off);
     expect(rule(':root[data-contrast="auto"] [data-glass-preview]', "(prefers-contrast: more)")).toEqual(off);
     expect(rule("[data-glass-preview]", "(prefers-reduced-transparency: reduce)")).toEqual(off);
     expect(rule("[data-glass-preview]", "(forced-colors: active)")).toEqual(off);
@@ -362,8 +365,8 @@ describe("Glass's variants «Tarjetas» and «Intenso» (D18, D40, PR 7f-3)", ()
     expect(rule('[data-glass-preview]:where([data-glass-preview-variant="intense"])')).toEqual(INTENSE);
   });
 
-  it("lose to the four conditions that turn the layer off: the same specificity as the rule that turns it on, and before them", () => {
-    const off = Math.min(...[':root[data-preset="glass"][data-contrast="more"] {', "@media (prefers-contrast: more) {", "@media (prefers-reduced-transparency: reduce) {", "@media (forced-colors: active) {"].map((r) => globals.indexOf(r)));
+  it("lose to the five conditions that turn the layer off: the same specificity as the rule that turns it on, and before them", () => {
+    const off = Math.min(...[':root[data-preset="glass"][data-contrast="more"] {', ':root[data-preset="glass"][data-transparency="reduce"] {', "@media (prefers-contrast: more) {", "@media (prefers-reduced-transparency: reduce) {", "@media (forced-colors: active) {"].map((r) => globals.indexOf(r)));
     expect(off).toBeGreaterThan(-1);
     // Every mention of a variant is inside :where(), which adds no specificity.
     const named = globals.match(/\[data-glass-(preview-)?variant="[a-z]+"\]/g)!.length;

@@ -178,6 +178,7 @@ model User {
   theme_versions_theme_versions_tenant_id_discarded_byTousers                                   theme_versions[]             @relation("theme_versions_tenant_id_discarded_byTousers")
   theme_versions_theme_versions_tenant_id_published_byTousers                                   theme_versions[]             @relation("theme_versions_tenant_id_published_byTousers")
   theme_versions_theme_versions_tenant_id_updated_byTousers                                     theme_versions[]             @relation("theme_versions_tenant_id_updated_byTousers")
+  user_display_preferences                                                                      user_display_preferences?
   departments                                                                                   Department?                  @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
   job_informations                                                                              JobInformation?              @relation(fields: [tenant_id, job_info_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_job_info_id_fkey")
   positions                                                                                     Position?                    @relation(fields: [tenant_id, position_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "users_position_id_fkey")
@@ -2598,6 +2599,23 @@ model theme_versions {
   @@index([tenant_id, discarded_by], map: "idx_theme_versions_discarded_by")
   @@index([tenant_id, favicon_file_id], map: "idx_theme_versions_favicon")
   @@index([tenant_id, glass_background_file_id], map: "idx_theme_versions_glass_background")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model user_display_preferences {
+  tenant_id         String   @db.Uuid
+  user_id           String   @db.Uuid
+  theme_mode        String   @default("system")
+  contrast_mode     String   @default("auto")
+  motion_mode       String   @default("system")
+  transparency_mode String   @default("system")
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
+  users             User     @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "user_display_preferences_user_fkey")
+
+  @@id([tenant_id, user_id])
   @@schema("public")
 }
 

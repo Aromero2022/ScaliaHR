@@ -42,7 +42,7 @@ const TARGETS: readonly Target[] = [
     variants: CLEAN_VARIANTS,
     stops: (view) => [...shellStops(view, false), 'searchbox "Buscar empleados"', ...(view.width === 768 ? ['region "Empleados"'] : []), 'link "Siguiente →"'],
   },
-  { path: "/profile", account: "empleada", variants: CLEAN_VARIANTS, stops: (view) => [...shellStops(view, false), 'link "Elegir qué avisos recibir"', 'link "Cambiar contraseña"'] },
+  { path: "/profile", account: "empleada", variants: CLEAN_VARIANTS, stops: (view) => [...shellStops(view, false), 'link "Elegir qué avisos recibir"', 'link "Apariencia"', 'link "Cambiar contraseña"'] },
 ];
 
 /** Opens ⌘K with the keyboard, so focus stays keyboard focus, and measures its stops in every variant. */

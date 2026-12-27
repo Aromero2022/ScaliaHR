@@ -273,14 +273,16 @@ describe("who opens the assistant (D18, PR 7g-3)", () => {
 });
 
 /**
- * All the page may read: the theme and its files, the company, the session's own row (users) and what decides its
- * permission and its rate limit. A table added to the app is not in it, so it is locked too.
+ * All the page may read: the theme and its files, the company, the session's own row (users, and since PR 7h-1 their own
+ * display preferences, which come in the same statement) and what decides its permission and its rate limit. A table
+ * added to the app is not in it, so it is locked too.
  */
 const MAY_READ = [
   "theme_versions",
   "stored_files",
   "tenants",
   "users",
+  "user_display_preferences",
   "permission_groups",
   "permission_roles",
   "group_members",
@@ -324,6 +326,8 @@ describe("no data of employees (the loop's point 10)", () => {
     expect(rows.length).toBeGreaterThan(3);
     const handed = JSON.stringify(props);
     for (const person of rows) for (const value of [person.id, person.email, `${person.first_name} ${person.last_name}`]) expect(handed).not.toContain(value);
+    // PR 7h-1: nor the person's own display preferences, which come with their row.
+    expect(handed).not.toMatch(/"(preferences|motion|transparency|\w+_mode)"/);
   });
 
   it("would wait if it read one: the same lock holds back a read of ec_personal_information (control)", { timeout: 30_000 }, async () => {

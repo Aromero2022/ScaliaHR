@@ -27,7 +27,14 @@ vi.mock("next/cache", () => ({
 
 // getModuleFlags reads through prisma_app (D35); an unknown tenant has no row.
 const mockModuleFlagsQuery = vi.fn(async () => [] as unknown[]);
-vi.mock("@/lib/db/tenant-client", () => ({ prisma: { $queryRaw: () => mockModuleFlagsQuery() } }));
+// getCurrentUser reads the employee row with its claims in one transaction (D35, PR 7h-1).
+vi.mock("@/lib/db/tenant-client", () => ({
+  prisma: {
+    $executeRaw: () => undefined,
+    $queryRaw: () => mockModuleFlagsQuery(),
+    $transaction: async () => [1, [{ id: "user-1", tenant_id: "tenant-1", position_id: null }]],
+  },
+}));
 
 vi.mock("next/headers", () => ({
   headers: vi.fn().mockResolvedValue(new Map()),
@@ -112,20 +119,11 @@ function mockSupabase(options?: {
     options?.rpcResult ?? { data: null, error: null }
   );
 
-  // getCurrentUser reads the employee row with maybeSingle (D45); every other table uses the chain.
-  const usersChain: Record<string, ReturnType<typeof vi.fn>> = {};
-  usersChain.select = vi.fn(() => usersChain);
-  usersChain.eq = vi.fn(() => usersChain);
-  usersChain.maybeSingle = vi.fn().mockResolvedValue({
-    data: { id: "user-1", tenant_id: "tenant-1", position_id: null },
-    error: null,
-  });
-
   const supabase = {
     auth: {
       getUser: vi.fn().mockResolvedValue({ data: { user: null }, error: null }),
     },
-    from: vi.fn((table: string) => (table === "users" ? usersChain : chain)),
+    from: vi.fn(() => chain),
     rpc: rpcFn,
   };
 

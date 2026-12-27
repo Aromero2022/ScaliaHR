@@ -54,7 +54,9 @@ describe("motion/react (D51)", () => {
     const others = files.filter(({ rel }) => rel !== "components/ui/motion.tsx" && rel !== "components/ui/motion-features.ts");
     expect(others.filter(({ source }) => /motion-features|\bdom(Animation|Max|Min)\b/.test(source)).map(({ rel }) => rel)).toEqual([]);
     const layout = files.find(({ rel }) => rel === "app/(protected)/layout.tsx")!.source;
-    expect(layout).toMatch(/<MotionProvider>\s*<ToastProvider>/);
+    // D18 (PR 7h-1): with the person's own «Reducir siempre».
+    expect(layout).toMatch(/<MotionProvider alwaysReduce=\{alwaysReduce\}>\s*<ToastProvider>/);
+    expect(layout).toContain('const alwaysReduce = (await getDisplayPreferences())?.motion === "reduce";');
   });
 
   it("uses the D40 durations and easing of globals.css", () => {

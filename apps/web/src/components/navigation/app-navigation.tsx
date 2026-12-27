@@ -10,12 +10,12 @@
 // What a width does not show is display:none (out of the accessibility tree
 // too) or, for the names of icon-only entries, visually hidden text.
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { createClient } from "@/lib/supabase/client";
 import { focusableIn, trapTab } from "@/lib/navigation/focus-trap";
-import { dropPendingNotice } from "@/lib/navigation/full-reload";
+import { dropPendingNotice, fullNavigate } from "@/lib/navigation/full-reload";
 import { isActivePath, sidebarCookie, splitDock } from "@/lib/navigation/shell";
 import {
   AdminIcon,
@@ -240,13 +240,15 @@ function ShortLabel({ text }: { text: string }) {
 }
 
 function useSignOut() {
-  const router = useRouter();
   return async () => {
     // D70: a notice still waiting for its page is not left to whoever signs in next in this tab.
     dropPendingNotice();
-    await createClient().auth.signOut();
-    router.push("/login");
-    router.refresh();
+    const { auth } = createClient();
+    // Without an answer from Auth, signOut() leaves the session in this browser: signing out of this device alone does not need one.
+    const failed = await auth.signOut().then(({ error }) => error, (error: unknown) => error);
+    if (failed) await auth.signOut({ scope: "local" });
+    // D18 (PR 7h-1): a full load, so this person's theme and preferences do not stay on <html>.
+    fullNavigate("/login");
   };
 }
 

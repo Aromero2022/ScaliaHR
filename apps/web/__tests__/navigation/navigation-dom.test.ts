@@ -28,6 +28,12 @@ vi.mock("next/link", () => ({
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut } }) }));
 
+const fullNavigate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/navigation/full-reload", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/navigation/full-reload")>("@/lib/navigation/full-reload")),
+  fullNavigate,
+}));
+
 import { AppNavigation, SignOutButton } from "@/components/navigation/app-navigation";
 import { PENDING_NOTICE_KEY } from "@/lib/navigation/full-reload";
 
@@ -266,16 +272,37 @@ describe("header sign-out on mobile (D41)", () => {
 });
 
 describe("sign-out (D70)", () => {
+  beforeEach(() => void vi.clearAllMocks());
+
   it("drops a notice still waiting before Auth signs out, so whoever signs in next in this tab never sees it", async () => {
     window.sessionStorage.setItem(PENDING_NOTICE_KEY, JSON.stringify({ text: "Creamos Familia A.", path: "/dashboard", from: 1 }));
     let atSignOut: string | null | undefined;
     signOut.mockImplementationOnce(async () => {
       atSignOut = window.sessionStorage.getItem(PENDING_NOTICE_KEY);
+      expect(fullNavigate).not.toHaveBeenCalled();
+      return { error: null };
     });
     await render(createElement(SignOutButton));
     await act(async () => container.querySelector("button")!.click());
     expect(signOut).toHaveBeenCalledOnce();
     expect(atSignOut).toBeNull();
+    // D18 (PR 7h-1): the login comes in full, so <html> keeps nothing of this person's theme and preferences.
+    expect(fullNavigate).toHaveBeenCalledExactlyOnceWith("/login");
+  });
+
+  // signOut() answers with the error and keeps the session when Auth does not answer (auth-js); «local» removes it first.
+  it.each([
+    ["answers with an error", async () => ({ error: new Error("fetch failed") })],
+    ["throws", async () => Promise.reject(new Error("lock"))],
+  ])("signs this device out when Auth %s, before the login opens", async (_name, refuse) => {
+    signOut.mockImplementationOnce(refuse).mockImplementationOnce(async () => {
+      expect(fullNavigate).not.toHaveBeenCalled();
+      return { error: new Error("fetch failed") };
+    });
+    await render(createElement(SignOutButton));
+    await act(async () => container.querySelector("button")!.click());
+    expect(signOut.mock.calls).toEqual([[], [{ scope: "local" }]]);
+    expect(fullNavigate).toHaveBeenCalledExactlyOnceWith("/login");
   });
 });
 

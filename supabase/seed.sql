@@ -138,11 +138,12 @@ INSERT INTO public.positions (id, tenant_id, position_code, title, fte, is_vacan
   ('b0000000-0000-0000-0000-000000000013', 'a0000000-0000-0000-0000-000000000001', 'POS-013', 'DevOps Engineer',          1.0, false, 'd0000000-0000-0000-0000-000000000006', 'cc100000-0000-0000-0000-000000000007', 'b0000000-0000-0000-0000-000000000006')
 ON CONFLICT DO NOTHING;
 
--- ── Employees (e01–e39) ─────────────────────────────────────────────────
+-- ── Employees (e01–e40) ─────────────────────────────────────────────────
 -- Ids: e0000000-0000-0000-0000-0000000000NN. Departments d…0N, positions b…0N.
 -- D18 (PR 7c): Teresa Lozano (e37) is the e2e's theme-only administrator (scripts/e2e-accounts.mjs, adminTema).
 -- D18 (PR 7f-3): Irene Valdés (e38) is the administrator who walks every protected page with Glass (adminVidrio).
 -- D18 (PR 7g-3): Nicolás Bravo (e39) is the theme-only administrator of the assistant's e2e (adminAsistente).
+-- D18 (PR 7h-1): Abril Fuentes (e40) is the employee whose «Apariencia» the e2e changes (preferencias).
 INSERT INTO public.users (id, tenant_id, auth_uid, email, first_name, last_name,
                           employee_id, hire_date, status, department_id, position_id)
 SELECT ('e0000000-0000-0000-0000-' || lpad(v.n::text, 12, '0'))::uuid,
@@ -193,7 +194,8 @@ FROM (VALUES
   (36, 'silvia.arce@acme.dev',       'Silvia',    'Arce',      '2025-03-03', 1, NULL),
   (37, 'teresa.lozano@acme.dev',     'Teresa',    'Lozano',    '2025-04-01', 1, NULL),
   (38, 'irene.valdes@acme.dev',      'Irene',     'Valdés',    '2025-05-05', 1, NULL),
-  (39, 'nicolas.bravo@acme.dev',     'Nicolás',   'Bravo',     '2025-06-02', 1, NULL)
+  (39, 'nicolas.bravo@acme.dev',     'Nicolás',   'Bravo',     '2025-06-02', 1, NULL),
+  (40, 'abril.fuentes@acme.dev',     'Abril',     'Fuentes',   '2025-07-07', 1, NULL)
 ) AS v(n, email, first_name, last_name, hire_date, dept, pos)
 ON CONFLICT DO NOTHING;
 
@@ -257,7 +259,8 @@ FROM (VALUES
   ('0000', 36, '2025-03-03', NULL,         1, NULL, 1, 1, NULL, 'Field Technician',          1, 'Contratación'),
   ('0000', 37, '2025-04-01', NULL,         1, NULL, 1, 1, NULL, 'Brand Designer',            1, 'Contratación'),
   ('0000', 38, '2025-05-05', NULL,         1, NULL, 1, 1, NULL, 'HR Systems Analyst',        1, 'Contratación'),
-  ('0000', 39, '2025-06-02', NULL,         1, NULL, 1, 1, NULL, 'Communications Specialist', 1, 'Contratación')
+  ('0000', 39, '2025-06-02', NULL,         1, NULL, 1, 1, NULL, 'Communications Specialist', 1, 'Contratación'),
+  ('0000', 40, '2025-07-07', NULL,         1, NULL, 1, 1, NULL, 'Training Coordinator',      1, 'Contratación')
 ) AS v(kind, n, start_date, end_date, seq, pos, dept, loc, cls, title, mgr, reason)
 ON CONFLICT DO NOTHING;
 
@@ -309,7 +312,8 @@ FROM (VALUES
   (36, '2025-03-03',  24000.00, NULL,  'Contratación'),
   (37, '2025-04-01',  31000.00, NULL,  'Contratación'),
   (38, '2025-05-05',  33000.00, NULL,  'Contratación'),
-  (39, '2025-06-02',  30000.00, NULL,  'Contratación')
+  (39, '2025-06-02',  30000.00, NULL,  'Contratación'),
+  (40, '2025-07-07',  29000.00, NULL,  'Contratación')
 ) AS v(n, start_date, salary, bonus, reason)
 ON CONFLICT DO NOTHING;
 
@@ -361,7 +365,8 @@ FROM (VALUES
   (36, '2025-03-03', 'Silvia',    'Arce',      '1996-12-02', 'F', NULL, '+52 33 1122 3344'),
   (37, '2025-04-01', 'Teresa',    'Lozano',    '1994-07-15', 'F', NULL, '+52 55 7788 9911'),
   (38, '2025-05-05', 'Irene',     'Valdés',    '1990-11-23', 'F', NULL, '+52 55 8899 0022'),
-  (39, '2025-06-02', 'Nicolás',   'Bravo',     '1995-02-09', 'M', NULL, '+52 55 6677 8800')
+  (39, '2025-06-02', 'Nicolás',   'Bravo',     '1995-02-09', 'M', NULL, '+52 55 6677 8800'),
+  (40, '2025-07-07', 'Abril',     'Fuentes',   '1997-04-18', 'F', NULL, '+52 55 5566 7788')
 ) AS v(n, start_date, first_name, last_name, dob, gender, national_id, phone)
 ON CONFLICT DO NOTHING;
 
@@ -622,14 +627,14 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO v_count FROM public.users WHERE tenant_id = v_tenant;
-  IF v_count <> 39 THEN
-    RAISE EXCEPTION 'seed.sql: expected 39 users in acme-corp, found %', v_count;
+  IF v_count <> 40 THEN
+    RAISE EXCEPTION 'seed.sql: expected 40 users in acme-corp, found %', v_count;
   END IF;
 
   SELECT count(*) INTO v_count FROM public.ec_job_information
   WHERE tenant_id = v_tenant AND end_date IS NULL;
-  IF v_count <> 39 THEN
-    RAISE EXCEPTION 'seed.sql: expected 39 current ec_job_information rows, found %', v_count;
+  IF v_count <> 40 THEN
+    RAISE EXCEPTION 'seed.sql: expected 40 current ec_job_information rows, found %', v_count;
   END IF;
 
   SELECT count(DISTINCT manager_id) INTO v_count FROM public.ec_job_information

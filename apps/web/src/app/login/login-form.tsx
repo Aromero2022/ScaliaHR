@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { rememberCompanyCode, signIn } from "./actions";
 import { PASSWORD_CHANGE_PATH } from "@/lib/auth/mfa-policy";
 import { fullNavigate } from "@/lib/navigation/full-reload";
@@ -26,7 +25,6 @@ export default function LoginForm({ showCompanyCode, demoHint = null, brand = nu
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
   // D68 (PR 6c): an employee number signs in only with the tenant named first (D21), by the subdomain or by a
   // company code typed here. The field says what it takes from that alone, never from the tenant's policy,
   // so the page still reads nothing about any tenant; the server applies the policy. On the app host the
@@ -61,8 +59,8 @@ export default function LoginForm({ showCompanyCode, demoHint = null, brand = nu
       // D68 (PR 6b-2, decision 8): a full load, so the first page reads the token that carries the claim.
       fullNavigate(PASSWORD_CHANGE_PATH);
     } else {
-      router.push("/dashboard");
-      router.refresh();
+      // D18 (PR 7h-1): a full load too, so <html> comes with this person's theme and preferences, not the last page's.
+      fullNavigate("/dashboard");
     }
   }
 

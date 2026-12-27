@@ -30,7 +30,10 @@ vi.mock("next/navigation", async () => ({
 }));
 
 const env = integrationEnv();
+// D18 (PR 7h-1): the session's person is read as prisma_app, with their claims.
+process.env.DATABASE_URL = env.prismaAppDbUrl;
 const { default: EmployeesPage } = await import("@/app/(protected)/employees/page");
+const { prisma } = await import("@/lib/db/tenant-client");
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
@@ -59,6 +62,7 @@ afterAll(async () => {
   try {
     await world.cleanup();
   } finally {
+    await prisma.$disconnect();
     await db.end();
   }
 });

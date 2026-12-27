@@ -13,6 +13,8 @@ export const PROTECTED_PAGES: { path: string; name: string; roles: Role[] }[] = 
   { path: `/employees/${GABRIELA}`, name: "empleado-detalle", roles: ["empleada", "admin"] },
   { path: "/profile", name: "mi-perfil", roles: ["empleada", "admin"] },
   { path: "/profile/notifications", name: "avisos", roles: ["empleada", "admin"] },
+  // D18 (PR 7h-1).
+  { path: "/profile/appearance", name: "apariencia", roles: ["empleada", "admin"] },
   { path: "/org-chart", name: "organigrama", roles: ["empleada", "admin"] },
   { path: "/performance", name: "desempeno", roles: ["empleada", "admin"] },
   { path: "/skills-hub", name: "habilidades", roles: ["empleada", "admin"] },

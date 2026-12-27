@@ -100,6 +100,7 @@ const ROUTES: readonly Route[] = [
   { route: "/employees", name: "empleados" },
   { route: "/employees/[id]", name: "empleado-detalle", path: () => `/employees/${e2eAccounts().accounts.empleada.userId}` },
   { route: "/profile", name: "mi-perfil" },
+  { route: "/profile/appearance", name: "apariencia" },
   { route: "/profile/notifications", name: "avisos" },
   { route: "/profile/password", name: "cambiar-contrasena" },
   { route: "/org-chart", name: "organigrama" },

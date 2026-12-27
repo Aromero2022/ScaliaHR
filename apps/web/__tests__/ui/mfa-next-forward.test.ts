@@ -10,12 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 // Stable across renders, as the real client and router are: both are in the pages' effect dependencies.
-const { client, router, params, verifyMfa } = vi.hoisted(() => ({
+const { client, router, params, verifyMfa, fullNavigate } = vi.hoisted(() => ({
   client: { auth: { mfa: { listFactors: vi.fn() } } },
   router: { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() },
   params: { current: new URLSearchParams() },
   verifyMfa: vi.fn(),
+  fullNavigate: vi.fn(),
 }));
+vi.mock("@/lib/navigation/full-reload", () => ({ fullNavigate }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => client }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, useSearchParams: () => params.current }));
 vi.mock("@/app/(protected)/mfa/actions", () => ({ verifyMfa, logMfaEnroll: vi.fn(), logMfaEnrollFailed: vi.fn() }));
@@ -42,6 +44,7 @@ beforeEach(() => {
   router.replace.mockReset();
   router.refresh.mockReset();
   verifyMfa.mockReset();
+  fullNavigate.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -108,12 +111,15 @@ describe("/mfa/verify navigates after the step only to a path of this origin (D6
     await show(MfaVerifyPage, next);
     await verify();
     expect(verifyMfa).toHaveBeenCalledExactlyOnceWith({ factorId: FACTOR.id, code: "123456" });
-    expect(router.push).toHaveBeenCalledExactlyOnceWith("/dashboard");
+    // D18 (PR 7h-1): a full load, never the router.
+    expect(fullNavigate).toHaveBeenCalledExactlyOnceWith("/dashboard");
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("goes to a path of this origin as it is", async () => {
     await show(MfaVerifyPage, "/inbox?type=ec_change#pendientes");
     await verify();
-    expect(router.push).toHaveBeenCalledExactlyOnceWith("/inbox?type=ec_change#pendientes");
+    expect(fullNavigate).toHaveBeenCalledExactlyOnceWith("/inbox?type=ec_change#pendientes");
+    expect(router.push).not.toHaveBeenCalled();
   });
 });

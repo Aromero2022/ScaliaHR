@@ -2045,6 +2045,43 @@ export const messages = {
     ec_personal_information: { module: "Empleados", label: "Cambios de datos personales" },
     ec_compensation: { module: "Empleados", label: "Cambios de compensación" },
   } satisfies Readonly<Record<string, { module: string; label: string }>>,
+  // D18, D40 (PR 7h-1): how each person sees the app, at /profile/appearance.
+  appearance: {
+    profileLink: "Apariencia",
+    heading: "Apariencia",
+    subheading: "Elige cómo quieres ver la app. Se guarda en tu cuenta de esta empresa y te acompaña en cualquier equipo.",
+    back: "Volver a Mi perfil",
+    fields: {
+      theme: {
+        legend: "Claro u oscuro",
+        hint: "El color de fondo de toda la app.",
+        options: { system: "Según mi equipo", light: "Claro", dark: "Oscuro" },
+      },
+      contrast: {
+        legend: "Más contraste",
+        hint: "Textos, bordes y botones más marcados, para leer con menos esfuerzo.",
+        options: { auto: "Según mi equipo", more: "Siempre" },
+      },
+      motion: {
+        legend: "Reducir movimiento",
+        hint: "Quita las animaciones: lo que se abre, se cierra o se carga cambia al instante.",
+        options: { system: "Según mi equipo", reduce: "Reducir siempre" },
+      },
+      transparency: {
+        legend: "Reducir transparencia",
+        hint: "El estilo de tu empresa deja ver el fondo detrás del contenido. Al reducirla, todo se ve sólido.",
+        options: { system: "Según mi equipo", reduce: "Reducir siempre" },
+      },
+    },
+    deviceNote: "«Según mi equipo» sigue la configuración de tu teléfono o computadora. «Restablecer» pone todas tus opciones en «Según mi equipo».",
+    save: "Guardar cambios",
+    reset: "Restablecer",
+    saved: "Guardamos tu apariencia.",
+    resetDone: "Restablecimos tu apariencia.",
+    saveError: "No se pudo guardar tu apariencia.",
+    invalidInput: "Revisa tus opciones e intenta de nuevo.",
+    loadError: "No se pudo cargar tu apariencia.",
+  },
   // D59 (Phase 10, PR 4): the person's notices, the company's defaults and unsubscribing from an email.
   notifications: {
     heading: "Avisos",
@@ -2233,7 +2270,7 @@ export const messages = {
     presetLegend: "Estilo",
     // PR 7f-3 (the user's answers 8 and 12): Glass's variants, offered only with Glass chosen and named with it in the versions.
     glassVariantLegend: "Variante de Glass",
-    glassVariantHint: "Con más contraste, o en equipos configurados para reducir la transparencia, las tres se ven sólidas.",
+    glassVariantHint: "Con más contraste, o cuando la persona o su equipo reducen la transparencia, las tres se ven sólidas.",
     glassVariants: {
       panel: { name: "Panel", hint: "Un panel translúcido bajo todo el contenido; las tarjetas son sólidas." },
       cards: { name: "Tarjetas", hint: "Cada tarjeta es de vidrio y el fondo se ve entre ellas." },
@@ -2293,7 +2330,7 @@ export const messages = {
     previewHint: "Así se ve con lo que elegiste, también en modo oscuro y con más contraste. Un color que no cumple no aparece aquí.",
     // PR 7f-2: said only with Glass chosen; the samples are pictures, hidden from assistive technology.
     previewGlassHint:
-      "Con el estilo Glass, «Claro» y «Oscuro» muestran el fondo. Con más contraste, y en los equipos configurados para reducir la transparencia o forzar los colores, Glass se ve sin fondo ni transparencia.",
+      "Con el estilo Glass, «Claro» y «Oscuro» muestran el fondo. Con más contraste, o cuando la persona o su equipo reducen la transparencia o fuerzan los colores, Glass se ve sin fondo ni transparencia.",
     // PR 7f-2 (review): the preview's own read of the draft's image failed; the field above may still show it.
     previewGlassFailed: "No pudimos cargar la imagen de fondo en esta vista previa, así que se ve el degradado del tema. Recarga la página para verla.",
     previewModes: { light: "Claro", dark: "Oscuro", moreLight: "Más contraste, claro", moreDark: "Más contraste, oscuro" },
