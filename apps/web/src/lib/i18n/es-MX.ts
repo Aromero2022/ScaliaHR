@@ -2512,12 +2512,15 @@ export const messages = {
         moved: (n: number) => (n === 1 ? "Ajustamos un color de tu logo para que se distinga bien." : "Ajustamos los colores de tu logo para que se distingan bien."),
         before: "Antes",
         after: "Ahora",
-        // `dark`: the bar is dark, and the logo for dark backgrounds is there («another») or missing («add»); «none»: the bar is light.
+        // `dark`: the bar is dark, and the logo for dark backgrounds is there («another») or missing («add»); «none»: the bar is light,
+        // where the part that is lost is white or nearly so.
         loss: {
           main: (dark: "another" | "add" | "none") =>
             `Tu logo no se distingue bien en la barra de arriba. ${dark === "add" ? "Elige otros colores o agrega un logo para fondos oscuros." : "Elige otros colores."}`,
           part: (dark: "another" | "add" | "none") =>
-            `Una parte de tu logo se pierde en la barra oscura. ${dark === "another" ? "Sube otro logo para fondos oscuros, con colores claros." : "Agrega un logo para fondos oscuros."}`,
+            dark === "none"
+              ? "Una parte de tu logo se pierde en la barra clara. Sube otro para fondos claros, con colores oscuros."
+              : `Una parte de tu logo se pierde en la barra oscura. ${dark === "another" ? "Sube otro logo para fondos oscuros, con colores claros." : "Agrega un logo para fondos oscuros."}`,
           box: (dark: "another" | "add" | "none") =>
             `El fondo blanco de tu logo se ve como un recuadro. ${dark === "add" ? "Súbelo con fondo transparente o agrega un logo para fondos oscuros." : "Súbelo con fondo transparente."}`,
         },

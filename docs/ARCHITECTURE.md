@@ -1969,6 +1969,17 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
   letters beside a symbol that is seen); or its white ground, which shows as a
   box. Each says what to do. A color that had to be moved to be seen
   (`#facc15` to `#a0830d`) is said with both samples.
+- **White letters on a light bar** (the user's answer of 2026-12-27, to the
+  observation below): what is white, or nearly so (180 or more on the three
+  channels), and is lost on a light bar is said too, with the words of the dark
+  bar turned around: upload another logo for light backgrounds, with dark
+  colors. It counts when it is 4 % of the logo or more and has nothing around
+  it, in its row and in its column, as letters on a clear ground do. White
+  inside a color, around it or at its side is seen by that color, and says
+  nothing. Neither do other light colors, a yellow symbol beside black letters
+  for one, nor nearly white letters on a white ground of their own, which are
+  as faint in the file. The palettes and the 3:1 rule are as they were, and
+  there is still one notice of the logo at a time.
 - **Five minutes for a person, measured again** as in PR 7g-3, with one action
   more, choosing a palette. With the same logo as then: 2.0 s of the browser's
   time and 275 s estimated (476 words, 11 actions). With the logo the first
@@ -1990,6 +2001,7 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
   bar and nothing says so. By the rules above its main color is the symbol's,
   and a part that is lost is said only of dark bars. With more white than color
   the main color is white, and it is said. Asked in the pull request.
+  Decided since, and done in this PR: «White letters on a light bar», above.
 - Observation, not decided: the server still takes a publication that names no
   version, and then compares nothing. Both pages send it always; a page opened
   before this change does not. Requiring it is for PR 12.

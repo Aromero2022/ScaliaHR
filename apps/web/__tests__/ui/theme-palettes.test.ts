@@ -35,10 +35,10 @@ const NONE = Object.fromEntries(THEME_IMAGE_SPACES.map((space) => [space, null])
 /** An image whose copy is `blob:<n>`, which `logos` gives the colors of. */
 const image = (n: number): ThemeImageView => ({ fileId: `2222222${n}-2222-4222-8222-222222222222`, sha256: String(n).repeat(64), url: `/api/files/${n}`, width: 320, height: 80 });
 
-const logo = (colors: string[], more: Partial<LogoColors> = {}): LogoColors => ({ main: colors[0]!, parts: colors, colors, gray: false, whiteGround: false, ...more });
+const logo = (colors: string[], more: Partial<LogoColors> = {}): LogoColors => ({ main: colors[0]!, parts: colors, pale: null, colors, gray: false, whiteGround: false, ...more });
 const YELLOW = logo(["#facc15"]);
 const NAVY = logo(["#0b1f4b"]);
-const WHITE: LogoColors = { ...UNREAD, main: "#ffffff", parts: ["#ffffff"] };
+const WHITE: LogoColors = { ...UNREAD, main: "#ffffff", parts: ["#ffffff"], pale: "#ffffff" };
 
 const actions = {
   save: vi.fn<ThemeAssistantProps["actions"]["save"]>(),
@@ -276,6 +276,8 @@ describe("what the logo says of the colors", () => {
   it.each([
     ["its main color, on the light bar there was", { light: YELLOW }, [c.loss.main("none"), null, null], "Tu logo no se distingue bien en la barra de arriba. Elige otros colores."],
     ["a part of it, on the dark bar of a palette", { light: logo(["#f97316"], { parts: ["#f97316", "#111111"] }) }, [c.loss.main("none"), c.loss.part("add"), c.loss.part("add")], "Una parte de tu logo se pierde en la barra oscura. Agrega un logo para fondos oscuros."],
+    ["its white letters, on the light bars and not on the dark one", { light: logo(["#15803d"], { pale: "#ffffff" }) }, [c.loss.part("none"), c.loss.part("none"), null, c.loss.part("none")], "Una parte de tu logo se pierde en la barra clara. Sube otro para fondos claros, con colores oscuros."],
+    ["the same with a logo for dark backgrounds, where that one is what the dark bar shows", { light: logo(["#15803d"], { pale: "#ffffff" }), dark: WHITE }, [c.loss.part("none"), c.loss.part("none"), null, null], "Una parte de tu logo se pierde en la barra clara. Sube otro para fondos claros, con colores oscuros."],
     ["its white ground, on a bar that is not white", { light: logo(["#0b1f4b"], { whiteGround: true }) }, [null, null, c.loss.box("none"), c.loss.box("none")], "El fondo blanco de tu logo se ve como un recuadro. Súbelo con fondo transparente."],
   ])("why the logo is not seen whole, with each option it happens in, and it blocks nothing: %s", async (_, logos, losses, sentence) => {
     await open(logos);

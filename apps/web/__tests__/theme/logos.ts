@@ -52,6 +52,9 @@ export const LOGOS = {
 } as const;
 export type LogoName = keyof typeof LOGOS;
 
+/** Letters beside a larger symbol, on a clear ground: white ones are lost on a light bar (the user's answer of 2026-12-27). */
+export const withLetters = (symbol: string, letters = "#ffffff") => svg(800, 200, icon(symbol) + word(210, letters));
+
 /** The logo as a file: with a clear ground as PNG, on white as JPEG. */
 export const logoFile = (source: string, kind: "png" | "jpeg" = "png"): Promise<Buffer> =>
   kind === "png" ? sharp(Buffer.from(source)).png().toBuffer() : sharp(Buffer.from(source)).flatten({ background: "#ffffff" }).jpeg({ quality: 80 }).toBuffer();

@@ -40,6 +40,8 @@ export interface LogoColors {
   main: string | null;
   /** Every color with a part of it to lose sight of, the main one included. */
   parts: readonly string[];
+  /** White, or so light that it is nearly white, with nothing around it: the letters that a light bar hides. Null: there is none. */
+  pale: string | null;
   /** What palettes are made of, at most two, the most used first: black and gray only when it has no other. */
   colors: readonly string[];
   /** Its colors are only black and gray. */
@@ -49,7 +51,7 @@ export interface LogoColors {
 }
 
 /** A logo that is there and could not be read: it gives no colors, and nothing can be measured of it. */
-export const UNREAD: LogoColors = { main: null, parts: [], colors: [], gray: false, whiteGround: false };
+export const UNREAD: LogoColors = { main: null, parts: [], pale: null, colors: [], gray: false, whiteGround: false };
 
 type Rgb = readonly [number, number, number];
 const rgbOf = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
@@ -72,8 +74,46 @@ const NEAR = 48;
 /** From this part of its pixels lying inside a plain area, a shade is what something is drawn with, not the soft edge of it. */
 const PLAIN = 0.25;
 
+/** From here up on every channel, a color is nearly white; a vivid yellow is not. */
+const PALE = 180;
+
+interface Pixels {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+/**
+ * The color of what is white or nearly so and has nothing around it, or null when it is under a part of the `total` that
+ * is drawn. Every run of it goes from nothing to nothing, in its row and in its column: white inside a color, around it
+ * or at its side is seen by that color.
+ */
+function paleAlone({ data, width, height }: Pixels, total: number): string | null {
+  const clear = (pixel: number) => data[4 * pixel + 3]! < 128;
+  const pale = (pixel: number) => !clear(pixel) && data[4 * pixel]! >= PALE && data[4 * pixel + 1]! >= PALE && data[4 * pixel + 2]! >= PALE;
+  /** In how many of the two directions each pixel is so. */
+  const alone = new Uint8Array(width * height);
+  const scan = (first: number, step: number, length: number) => {
+    for (let at = 0, start = 0; at <= length; at++) {
+      if (at < length && pale(first + at * step)) continue;
+      if ((start === 0 || clear(first + (start - 1) * step)) && (at === length || clear(first + at * step))) for (let k = start; k < at; k++) alone[first + k * step]!++;
+      start = at + 1;
+    }
+  };
+  for (let y = 0; y < height; y++) scan(y * width, 1, width);
+  for (let x = 0; x < width; x++) scan(x, width, height);
+  let n = 0;
+  const sum: [number, number, number] = [0, 0, 0];
+  alone.forEach((directions, pixel) => {
+    if (directions < 2) return;
+    n++;
+    sum.forEach((_, channel) => (sum[channel]! += data[4 * pixel + channel]!));
+  });
+  return n > 0 && n >= SHARE.part * total ? hexOf([Math.round(sum[0] / n), Math.round(sum[1] / n), Math.round(sum[2] / n)]) : null;
+}
+
 /** The logo's colors, from its pixels as a canvas gives them. */
-export function readLogo({ data, width, height }: { data: Uint8ClampedArray; width: number; height: number }): LogoColors {
+export function readLogo({ data, width, height }: Pixels): LogoColors {
   const buckets = new Map<number, { n: number; plain: number; sum: [number, number, number] }>();
   const kindOf = (i: number) => (data[i + 3]! < 128 ? "clear" : data[i]! > 235 && data[i + 1]! > 235 && data[i + 2]! > 235 ? "white" : "drawn");
   const like = (i: number, other: number) =>
@@ -112,7 +152,7 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
   const edge = width < 2 || height < 2 ? width * height : 2 * (width + height) - 4;
   const whiteGround = whiteEdge >= edge / 2;
   // White on a clear ground is a white logo; on a white ground of its own, the ground is not the logo.
-  if (!whiteGround && white > 0 && drawn < SHARE.least * (drawn + white)) return { ...UNREAD, main: WHITE, parts: [WHITE] };
+  if (!whiteGround && white > 0 && drawn < SHARE.least * (drawn + white)) return { ...UNREAD, main: WHITE, parts: [WHITE], pale: WHITE };
   if (drawn === 0) return UNREAD;
 
   // Shades that a person sees as one: first the near ones, then the ones that are another toward white.
@@ -143,6 +183,8 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
     // With so many colors that none is a main one, the one there is most of.
     main: mostlyWhite ? WHITE : (found[0]?.hex ?? null),
     parts: [...(mostlyWhite ? [WHITE] : []), ...seen(SHARE.part)],
+    // On a white ground of its own, what is nearly white is as faint as in the file.
+    pale: whiteGround ? null : paleAlone({ data, width, height }, drawn + white),
     colors: (bright.length > 0 ? bright : main).slice(0, bright.length > 0 ? 2 : 1),
     gray: main.length > 0 && bright.length === 0,
     whiteGround,
@@ -200,13 +242,14 @@ export function logoPalettes(presets: readonly ThemePreset[], lightLogo: LogoCol
 
 /**
  * Why the logo is not seen whole on `bar`, whatever chose the bar: its white ground shows as a box around it; its main
- * color falls under 3:1; or, on a dark bar, another part of it does. Null: it is seen, or there is none.
+ * color falls under 3:1; or another part of it does, on a light bar only what is white or nearly so (the user's answer of
+ * 2026-12-27). Null: it is seen, or there is none.
  */
 export function logoLoss(bar: string, light: LogoColors | null, dark: LogoColors | null): "box" | "main" | "part" | null {
   const logo = shownOn(bar, light, dark);
   if (!logo) return null;
   if (logo.whiteGround && contrastRatio(bar, WHITE) >= 1.1) return "box";
   if (!clearOn(bar, light, dark)) return "main";
-  if (barLogoVariant(bar) === "dark" && logo.parts.some((part) => contrastRatio(part, bar) < PRIMARY_MIN)) return "part";
-  return null;
+  const parts = barLogoVariant(bar) === "dark" ? logo.parts : logo.pale !== null ? [logo.pale] : [];
+  return parts.some((part) => contrastRatio(part, bar) < PRIMARY_MIN) ? "part" : null;
 }

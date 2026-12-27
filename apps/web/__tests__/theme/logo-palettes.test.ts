@@ -7,7 +7,7 @@ import { paintedColors, paneEnds, withGlassVariant } from "@/lib/theme/glass-var
 import { type LogoColors, logoLoss, type LogoPalette, logoPalettes, readLogo, UNREAD } from "@/lib/theme/logo-palettes";
 import { PRESETS } from "@/lib/theme/presets";
 import { PRESET_IDS } from "@/lib/theme/tokens";
-import { logoFile, LOGOS, type LogoName, shapes } from "./logos";
+import { logoFile, LOGOS, type LogoName, shapes, withLetters } from "./logos";
 
 /**
  * D18, D40 (Phase 11, PR 7g-4; the user's answers of 2026-12-25 to 2026-12-27, ROADMAP): what is read of a logo, the
@@ -29,7 +29,7 @@ async function read(file: Buffer): Promise<LogoColors> {
 }
 const rgba = (hex: string, alpha = 255) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), alpha];
 /** A logo of one color, as readLogo() gives it. */
-const plain = (color: string, gray = false): LogoColors => ({ main: color, parts: [color], colors: [color], gray, whiteGround: false });
+const plain = (color: string, gray = false): LogoColors => ({ main: color, parts: [color], pale: null, colors: [color], gray, whiteGround: false });
 const offered = (light: LogoColors | null, dark: LogoColors | null = null) => logoPalettes(STYLES, light, dark);
 const brief = (palettes: readonly LogoPalette[]) => palettes.map(({ id, primary, secondary }) => [id, primary, secondary]);
 /** The bars a palette may put on the screen in light mode: its own, or the six styles'. */
@@ -89,7 +89,7 @@ describe("what is read of a logo", () => {
   const CLEAR = [0, 0, 0, 0];
 
   it("counts no transparent pixel, whatever color it holds, and gives nothing for an empty image", () => {
-    expect(row([[250, 0, 0, 100], 90], [[29, 78, 216, 255], 10])).toEqual({ main: "#1d4ed8", parts: ["#1d4ed8"], colors: ["#1d4ed8"], gray: false, whiteGround: false });
+    expect(row([[250, 0, 0, 100], 90], [[29, 78, 216, 255], 10])).toEqual({ main: "#1d4ed8", parts: ["#1d4ed8"], pale: null, colors: ["#1d4ed8"], gray: false, whiteGround: false });
     expect(row([[250, 0, 0, 127], 9])).toEqual(UNREAD);
     expect(row()).toEqual(UNREAD);
   });
@@ -161,7 +161,7 @@ describe("what is read of a logo", () => {
     // Letters so thin that they are under 2 % of the image are still what it draws.
     const thin = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="100%" height="100%" fill="#ffffff"/><path d="M40 50H140" stroke="#b91c1c" stroke-width="4"/></svg>`;
     expect(await read(await logoFile(thin))).toMatchObject({ main: "#b91c1c", colors: ["#b91c1c"], whiteGround: true });
-    expect(await read(await logoFile(LOGOS.white))).toEqual({ ...UNREAD, main: "#ffffff", parts: ["#ffffff"] });
+    expect(await read(await logoFile(LOGOS.white))).toEqual({ ...UNREAD, main: "#ffffff", parts: ["#ffffff"], pale: "#ffffff" });
     expect((await read(await logoFile(LOGOS["white on a full blue ground"]))).whiteGround).toBe(false);
     expect(await read(await logoFile(shapes([], "#ffffff"))), "a blank page").toEqual(UNREAD);
   });
@@ -320,6 +320,59 @@ describe("why a logo is not seen whole on a bar (the user's answer 2 of 2026-12-
     const blue = await read(await logoFile(LOGOS["sky and blue"]));
     expect(logoLoss(CHARCOAL, blue, null)).toBe("part");
     expect(logoLoss("#ffffff", await read(await logoFile(LOGOS["a small orange symbol with black letters"])), null)).toBeNull();
+  });
+
+  describe("white letters, or nearly white, beside a larger symbol, on a light bar (the user's answer of 2026-12-27)", () => {
+    const LIGHT_BARS = [...STYLE_BARS, LIGHT_GRAY, "#d2dcf7"];
+    const lost = async (source: string, bars: readonly string[] = LIGHT_BARS) => {
+      const logo = await read(await logoFile(source));
+      return bars.map((bar) => logoLoss(bar, logo, null));
+    };
+
+    it.each(["#ffffff", "#f8fafc", "#e5e7eb", "#d1d5db", "#fef3c7", "#dbeafe"])("a part of it, with letters of %s, and a dark bar shows it whole", async (letters) => {
+      expect(await lost(withLetters("#15803d", letters))).toEqual(LIGHT_BARS.map(() => "part"));
+      expect(await lost(withLetters("#15803d", letters), ["#072d15"])).toEqual([null]);
+    });
+
+    it("and the palettes are the symbol's, as with letters that are seen", async () => {
+      const logo = await read(await logoFile(withLetters("#15803d")));
+      expect(logo).toEqual({ main: "#15803d", parts: ["#15803d"], pale: "#ffffff", colors: ["#15803d"], gray: false, whiteGround: false });
+      expect(brief(offered(logo))).toEqual(EXPECTED["green with gray letters"].palettes);
+    });
+
+    it("also with the edges of the image right at the letters, and with letters two pixels wide", async () => {
+      const letters = (weight: number) =>
+        `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="60"><rect width="60" height="60" fill="#15803d"/>${[100, 170, 240, 310].map((x) => `<rect x="${x}" width="${weight}" height="60" fill="#ffffff"/>`).join("")}<rect x="396" width="4" height="60" fill="#ffffff"/></svg>`;
+      expect(await lost(letters(12), ["#ffffff"])).toEqual(["part"]);
+      expect(await lost(letters(2), ["#ffffff"])).toEqual(["part"]);
+    });
+
+    it("in the logo that the bar shows: the one for light backgrounds, whatever the other one is, or the dark one's when it is the only one", async () => {
+      const [letters, navy] = [await read(await logoFile(withLetters("#15803d"))), await read(await logoFile(LOGOS["navy alone"]))];
+      expect(logoLoss("#ffffff", letters, letters)).toBe("part");
+      expect(logoLoss("#ffffff", null, letters)).toBe("part");
+      expect(logoLoss("#ffffff", navy, letters)).toBeNull();
+    });
+
+    it("not when it is seen by what is around it: white inside a color, an outline, or a shape beside another", async () => {
+      const inside = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100">${body}</svg>`;
+      const outline = '<g stroke="#ffffff" stroke-width="6" fill="#15803d"><rect x="20" y="20" width="60" height="60"/><rect x="120" y="20" width="60" height="60"/><rect x="220" y="20" width="60" height="60"/></g>';
+      for (const source of [LOGOS["white on a full blue ground"], inside(outline), shapes(["#ffffff", "#15803d", "#ffffff"]), inside('<circle cx="50" cy="50" r="45" fill="#15803d"/><circle cx="50" cy="50" r="25" fill="#ffffff"/>')])
+        expect(await lost(source, STYLE_BARS), source).toEqual(STYLE_BARS.map(() => null));
+    });
+
+    it("nor a part so small that it is noise, a color that is seen, or a logo on a white ground", async () => {
+      const dot = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect x="10" y="10" width="200" height="80" fill="#15803d"/><rect x="300" y="40" width="20" height="20" fill="#ffffff"/></svg>`;
+      expect(await lost(dot, ["#ffffff"])).toEqual([null]);
+      // As before: on a light bar, vivid letters are not said to be lost.
+      for (const letters of ["#facc15", "#38bdf8", "#9ca3af"]) expect(await lost(withLetters("#0b1f4b", letters), ["#ffffff"]), letters).toEqual([null]);
+      for (const name of Object.keys(LOGOS) as LogoName[]) expect(await lost(LOGOS[name], STYLE_BARS), name).not.toContain("part");
+    });
+
+    it("says first, as before, that its main color is not seen: white letters that are most of it, or a pale symbol", async () => {
+      expect(await lost(withLetters("#facc15"), ["#ffffff"])).toEqual(["main"]);
+      expect(await lost(LOGOS.white, ["#ffffff"])).toEqual(["main"]);
+    });
   });
 
   it("its white ground is a box on any bar that is not white, and nothing on the styles' own", async () => {

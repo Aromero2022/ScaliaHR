@@ -859,6 +859,8 @@ Respuestas a las 3 preguntas del 7g-4 antes de escribir código. El usuario acep
 2. El aviso de que el logo no se ve completo sale con la opción elegida, sea cual sea, y no bloquea, en tres casos: el color principal del logo queda bajo 3:1 en la barra; otra parte del logo se pierde en una barra oscura; o el fondo blanco del logo se ve como un recuadro. Precisión: con prueba de cada caso.
 3. Logos al revés (el blanco en «fondos claros» y el oscuro en «fondos oscuros»), donde ninguna barra llega a 3:1: gana la regla del 3:1, solo aparece «Dejar los colores como están» y la pantalla sugiere revisar si los logos están al revés. Precisión: con prueba.
 
+Respuesta a la pregunta que quedó en el PR (2026-12-27, con el PR abierto): el aviso de que una parte del logo se pierde sale también en una barra clara, cuando unas letras blancas o casi blancas junto a un símbolo de color más grande no se ven en ella. Una frase del mismo largo, en la opción elegida, sin bloquear y sin cambiar las paletas ni la regla de 3:1; sigue saliendo un solo aviso de logo a la vez. Entra en el 7g-4.
+
 Tomado como dado, aceptado por el usuario: con solo el logo para fondos oscuros, las paletas salen de ese; la paleta de un logo en blanco y negro se llama «Color del logo»; y «Subiendo la imagen…» ya se anuncia al cerrar el recorte, comprobado en `main` con el lector virtual, así que se agrega la prueba sin cambiar el código. La comprobación con un lector real (NVDA) queda pendiente.
 
 ### Datos sensibles

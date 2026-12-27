@@ -489,7 +489,7 @@ describe("the assistant's course (D18, PR 7g-3)", () => {
     const styles = PRESET_IDS.map((id) => PRESETS[id]);
     const steps = [0, 32, 64, 96, 128, 160, 192, 224, 255].map((n) => n.toString(16).padStart(2, "0"));
     const logos = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
-    const palettesOf = (color: string) => logoPalettes(styles, { main: color, parts: [color], colors: [color], gray: false, whiteGround: false }, null);
+    const palettesOf = (color: string) => logoPalettes(styles, { main: color, parts: [color], pale: null, colors: [color], gray: false, whiteGround: false }, null);
     // Every primary of the 729 colors and of the fixed ones, against the function of the table's CHECK.
     const primaries = [...new Set([...logos.flatMap(palettesOf), ...logoPalettes(styles, null, null)].map(({ primary }) => primary))];
     expect(primaries.length).toBeGreaterThan(700);
