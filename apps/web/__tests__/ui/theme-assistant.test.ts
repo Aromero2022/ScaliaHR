@@ -638,9 +638,6 @@ describe("the confirmations of «Tema» itself (the user's answer 6 of PR 7g-3, 
     expect(actions.publish.mock.calls).toEqual([[{ ...refOf(DRAFT), publishedId }]]);
     expect(container.querySelector('[role="alert"]')!.textContent).toContain(t.errors.publishedChanged);
     expect(has(t.errors.reloadCurrent)).toBe(true);
-    // Drawn again underneath with a colleague's version, it still sends the one this person saw.
-    await act(async () => root.render(createElement(ThemeManager, { ...editor(true), published: { ...VERSION, ...SOFT, id: RETIRED.id, version: 3, status: "published" } })));
-    expect(container.querySelector("#theme-published")!.parentElement!.textContent).not.toContain(t.publishedStatus(3, VERSION.presetLabel));
     // Until the page is loaded again nothing more is sent, and what blocks it is that, not a color.
     for (const name of [t.save, t.publish]) {
       expect(control(name).getAttribute("aria-disabled"), name).toBe("true");

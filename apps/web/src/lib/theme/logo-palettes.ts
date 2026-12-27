@@ -67,22 +67,30 @@ function isTint(color: Rgb, base: Rgb): boolean {
 /** Shares of what is drawn: noise is under the first, a part one sees from the second on, a main color from the third. */
 const SHARE = { least: 0.02, part: 0.04, main: 0.08 } as const;
 
+/** How far apart two colors may be, over the three channels, and still be seen as one. */
+const NEAR = 48;
+/** From this part of its pixels lying inside a plain area, a shade is what something is drawn with, not the soft edge of it. */
+const PLAIN = 0.25;
+
 /** The logo's colors, from its pixels as a canvas gives them. */
 export function readLogo({ data, width, height }: { data: Uint8ClampedArray; width: number; height: number }): LogoColors {
-  const buckets = new Map<number, { n: number; sum: [number, number, number] }>();
+  const buckets = new Map<number, { n: number; plain: number; sum: [number, number, number] }>();
+  const kindOf = (i: number) => (data[i + 3]! < 128 ? "clear" : data[i]! > 235 && data[i + 1]! > 235 && data[i + 2]! > 235 ? "white" : "drawn");
+  const like = (i: number, other: number) =>
+    kindOf(other) === "drawn" && Math.abs(data[i]! - data[other]!) + Math.abs(data[i + 1]! - data[other + 1]!) + Math.abs(data[i + 2]! - data[other + 2]!) < NEAR;
   let drawn = 0;
   let white = 0;
   let whiteEdge = 0;
   // Along each row: how many times white meets nothing, less how many times it meets a color. White letters on their own
   // are over 0; the white inside a shape of another color is not.
   let bare = 0;
-  let before: "clear" | "white" | "drawn" = "clear";
+  let before: ReturnType<typeof kindOf> = "clear";
   for (let i = 0, pixel = 0; i + 3 < data.length; i += 4, pixel++) {
     const [x, y] = [pixel % width, Math.floor(pixel / width)];
     if (x === 0) before = "clear";
     const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
     // Transparency is no color.
-    const kind = data[i + 3]! < 128 ? "clear" : r > 235 && g > 235 && b > 235 ? "white" : "drawn";
+    const kind = kindOf(i);
     if (kind !== before && (kind === "white" || before === "white")) bare += kind === "drawn" || before === "drawn" ? -1 : 1;
     before = kind;
     if (kind === "clear") continue;
@@ -93,8 +101,11 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
     }
     drawn++;
     const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-    const bucket = buckets.get(key) ?? { n: 0, sum: [0, 0, 0] };
+    const bucket = buckets.get(key) ?? { n: 0, plain: 0, sum: [0, 0, 0] };
     bucket.n++;
+    // The same color on its four sides.
+    const inside = x > 0 && y > 0 && x < width - 1 && y < height - 1;
+    if (inside && like(i, i - 4) && like(i, i + 4) && like(i, i - 4 * width) && like(i, i + 4 * width)) bucket.plain++;
     [r, g, b].forEach((c, channel) => (bucket.sum[channel]! += c));
     buckets.set(key, bucket);
   }
@@ -105,18 +116,20 @@ export function readLogo({ data, width, height }: { data: Uint8ClampedArray; wid
   if (drawn === 0) return UNREAD;
 
   // Shades that a person sees as one: first the near ones, then the ones that are another toward white.
-  const shades: { rgb: Rgb; n: number }[] = [];
-  for (const { n, sum } of [...buckets.values()].sort((a, b) => b.n - a.n)) {
+  const shades: { rgb: Rgb; n: number; plain: number }[] = [];
+  for (const { n, plain, sum } of [...buckets.values()].sort((a, b) => b.n - a.n)) {
     const rgb: Rgb = [Math.round(sum[0] / n), Math.round(sum[1] / n), Math.round(sum[2] / n)];
-    const same = shades.find((shade) => shade.rgb.reduce((far, c, i) => far + Math.abs(c - rgb[i]!), 0) < 48);
-    if (same) same.n += n;
-    else shades.push({ rgb, n });
+    const same = shades.find((shade) => shade.rgb.reduce((far, c, i) => far + Math.abs(c - rgb[i]!), 0) < NEAR);
+    if (same) {
+      same.n += n;
+      same.plain += plain;
+    } else shades.push({ rgb, n, plain });
   }
   const found: { hex: string; rgb: Rgb; share: number }[] = [];
-  const all = shades.map(({ rgb, n }) => ({ hex: hexOf(rgb), rgb, share: n / drawn })).filter(({ share }) => share >= SHARE.least);
+  const all = shades.map(({ rgb, n, plain }) => ({ hex: hexOf(rgb), rgb, share: n / drawn, plain: plain / n })).filter(({ share }) => share >= SHARE.least);
   for (const shade of all.sort((a, b) => luminance(a.hex) - luminance(b.hex))) {
-    // The edge of a shape is less than the shape: what there is more of is a color of its own, as light gray beside black.
-    const base = found.find((other) => shade.share <= other.share && isTint(shade.rgb, other.rgb));
+    // But not a plain area there is more of: light gray beside a little black is a color of its own.
+    const base = found.find((other) => (shade.share <= other.share || shade.plain < PLAIN) && isTint(shade.rgb, other.rgb));
     if (base) base.share += shade.share;
     else found.push(shade);
   }

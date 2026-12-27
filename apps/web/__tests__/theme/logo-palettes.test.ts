@@ -108,13 +108,26 @@ describe("what is read of a logo", () => {
     expect(row([[29, 78, 216, 255], 98], [[17, 17, 17, 255], 2], [CLEAR, 10])).toMatchObject({ parts: ["#1d4ed8"] });
   });
 
-  it("takes for the main color what there is most of, though it is a tint of a darker one that is also there", () => {
-    const rgba = (hex: string) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), 255];
-    const lightGray = row([rgba("#d1d5db"), 90], [rgba("#000000"), 10], [CLEAR, 20]);
+  it("takes a plain area for a color of its own when there is more of it than of the darker color it is a tint of", async () => {
+    const most = async (light: string, dark: string) => read(await logoFile(shapes([...Array<string>(6).fill(light), dark])));
+    const lightGray = await most("#d1d5db", "#000000");
     expect(lightGray).toMatchObject({ main: "#d1d5db", parts: ["#d1d5db", "#000000"], colors: ["#d1d5db"], gray: true });
     expect([logoLoss("#ffffff", lightGray, null), logoLoss(CHARCOAL, lightGray, null)]).toEqual(["main", "part"]);
     expect(offered(lightGray)[0]).toMatchObject({ id: "logo", secondary: CHARCOAL });
-    expect(row([rgba("#bfc8e0"), 90], [rgba("#1e3a8a"), 10], [CLEAR, 20]).main).toBe("#bfc8e0");
+    expect((await most("#bfc8e0", "#1e3a8a")).main).toBe("#bfc8e0");
+  });
+
+  it("and not the soft edge of strokes so thin that there is more edge than stroke", () => {
+    const rgba = (hex: string) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), 255];
+    const line = ["#ffffff", "#8ea7ec", "#1d4ed8", "#8ea7ec", "#ffffff"].flatMap(rgba);
+    const data = Array.from({ length: 12 * 40 }, () => line).flat();
+    const strokes = readLogo({ data: new Uint8ClampedArray(data), width: 5 * 12, height: 40 });
+    expect(strokes).toMatchObject({ main: "#1d4ed8", parts: ["#1d4ed8"], colors: ["#1d4ed8"] });
+    expect(logoLoss("#ffffff", strokes, null)).toBeNull();
+    // Nor a halo so pale that it is nearly the white beside it, as a JPEG leaves.
+    const halo = ["#ffffff", "#e6f4fe", "#e6f4fe", "#1d4ed8", "#e6f4fe", "#e6f4fe", "#ffffff"].flatMap(rgba);
+    const pale = readLogo({ data: new Uint8ClampedArray(Array.from({ length: 12 * 40 }, () => halo).flat()), width: 7 * 12, height: 40 });
+    expect(pale).toMatchObject({ main: "#1d4ed8", parts: ["#1d4ed8"] });
   });
 
   it("with so many colors that none is a main one, measures the one there is most of, and the palettes are the fixed ones", () => {

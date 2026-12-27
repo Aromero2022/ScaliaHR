@@ -155,9 +155,7 @@ function normalizeHex(text: string): string {
   return /^[0-9a-f]{6}$/.test(value) ? `#${value}` : value;
 }
 
-export function ThemeManager({ actions, presets, published: shownPublished, draft, images: shownImages, history, canEdit }: ThemeManagerProps) {
-  // As the screen opened, like the form: if the page is drawn again underneath, another person's publication is not taken for one this person saw.
-  const [published] = useState(shownPublished);
+export function ThemeManager({ actions, presets, published, draft, images: shownImages, history, canEdit }: ThemeManagerProps) {
   const saved = formOf(draft ?? published);
   // The draft as the last write left it: an image write may start one, or change its updated_at (PR 7e-1).
   const [stamp, setStamp] = useState<ThemeDraftStamp | null>(
