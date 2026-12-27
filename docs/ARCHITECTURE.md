@@ -1978,8 +1978,10 @@ assistant's first step.** Decided by the user on 2026-12-25, 2026-12-26 and
   its side, and a card or a pale ground with the logo on it, are seen by that
   color, and say nothing. Neither do other light colors, a yellow symbol beside
   black letters for one, nor nearly white letters on a white ground of their
-  own, which are as faint in the file. The palettes and the 3:1 rule are as
-  they were, and there is still one notice of the logo at a time.
+  own, which are as faint in the file. And two limits, accepted: letters that
+  touch their symbol, or that shade into a darker gray, are one piece with a
+  color, and are not said. The palettes and the 3:1 rule are as they were, and
+  there is still one notice of the logo at a time.
 - **Five minutes for a person, measured again** as in PR 7g-3, with one action
   more, choosing a palette. With the same logo as then: 2.0 s of the browser's
   time and 275 s estimated (476 words, 11 actions). With the logo the first
