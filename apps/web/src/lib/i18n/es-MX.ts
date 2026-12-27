@@ -2324,6 +2324,8 @@ export const messages = {
     restoreDialog: {
       title: (n: number) => `Restaurar la versión ${n}`,
       body: "Se publica una copia de esa versión como una versión nueva, y la que se usa ahora queda retirada. La versión que restauras no cambia, y el borrador se conserva.",
+      // PR 7g-4: with no published version there is none to retire.
+      firstBody: "Se publica una copia de esa versión como una versión nueva. La versión que restauras no cambia, y el borrador se conserva.",
       submit: "Restaurar versión",
     },
     discardDialog: {

@@ -1,12 +1,12 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import { GlassPreviewBackdrop } from "@/components/glass-preview-backdrop";
 import { BrandMark as LoginMark, LoginBackground } from "@/components/login-brand";
 import { BrandMark as BarMark } from "@/components/navigation/brand-mark";
 import { messages } from "@/lib/i18n/es-MX";
 import type { BarBrand } from "@/lib/theme/bar-brand-view";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
-import { cssUrl } from "@/lib/theme/css-url";
 import { type GlassVariant, paintedColors } from "@/lib/theme/glass-variant";
 import { sampleStyle } from "@/lib/theme/preview-style";
 import type { ThemePreset } from "@/lib/theme/tokens";
@@ -65,27 +65,11 @@ function Bar({ company, header, children }: { company: SampleCompany; header: st
   );
 }
 
-/**
- * What lies under the bar, on Glass's layer when the style is Glass (globals.css, [data-glass-preview]), as the editor's
- * preview draws it: the veil over the image or the gradient, and with «Panel» the pane under everything.
- */
+/** What lies under the bar, on Glass's layer when the style is Glass (globals.css, [data-glass-preview]), as the editor's preview draws it. */
 function Ground({ glass, className, children }: { glass: { photo: string | null; variant: GlassVariant } | null; className: string; children: ReactNode }) {
-  const photo = glass?.photo ? ({ "--glass-photo": cssUrl(glass.photo) } as CSSProperties) : undefined;
   return (
     <div data-glass-preview={glass ? "" : undefined} data-glass-preview-variant={glass?.variant} className={`relative min-h-0 flex-1 ${className}`}>
-      {glass && (
-        <div data-glass-preview-backdrop>
-          <div data-glass-preview-image style={photo} />
-          <div data-glass-preview-veil />
-          {glass.variant === "panel" && (
-            <div data-glass-preview-frost>
-              <div data-glass-preview-image style={photo} />
-              <div data-glass-preview-veil />
-              <div data-glass-preview-pane />
-            </div>
-          )}
-        </div>
-      )}
+      {glass && <GlassPreviewBackdrop {...glass} />}
       {children}
     </div>
   );

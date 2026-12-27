@@ -20,7 +20,8 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * it is by a company that never published, «Empezar de nuevo», another
  * person's change (of the draft, and of the published version), a color that
  * does not pass, and a published version that never changes. And «Tema»: the way to the assistant, and its invitation,
- * which goes away with the first publication and does not come back.
+ * which goes away with the first publication and does not come back; and its
+ * own «Publicar», refused after another person's publication (PR 7g-4).
  */
 
 const env = integrationEnv();
@@ -62,6 +63,7 @@ const { default: ThemePage } = await import("@/app/(protected)/admin-center/them
 const { default: AdminCenterLayout } = await import("@/app/(protected)/admin-center/layout");
 const actions = await import("@/app/(protected)/admin-center/theme/actions");
 const { ThemeAssistant } = await import("@/components/theme-assistant");
+const { ThemeManager } = await import("@/components/theme-manager");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { prisma } = await import("@/lib/db/tenant-client");
 const { PageLoadError, LoadError } = await import("@/components/ui/load-error");
@@ -431,8 +433,33 @@ describe("the assistant's course (D18, PR 7g-3)", () => {
     expect(await actions.resetThemeAction({ publishedId: seen })).toMatchObject({ success: true });
     signIn(a, editorA);
     expect(await actions.publishThemeAction({ ...stampOf(last), publishedId: seen })).toEqual(refused);
-    // «Tema» does not say which version it saw, and publishes as it did.
-    expect(await actions.publishThemeAction(stampOf(last))).toMatchObject({ success: true });
+    // With the page loaded again, which shows none published.
+    expect((await assistant()).published).toBeNull();
+    expect(await actions.publishThemeAction({ ...stampOf(last), publishedId: null })).toMatchObject({ success: true });
+  });
+
+  it.each([
+    ["publishes", async () => publish(await save(null, { presetId: "editorial" }))],
+    ["restores an older version", async (seen: string, older: string) => expect(await actions.restoreThemeVersionAction({ versionId: older, publishedId: seen })).toMatchObject({ success: true })],
+    ["goes back to Scalia's theme", async (seen: string) => expect(await actions.resetThemeAction({ publishedId: seen })).toMatchObject({ success: true })],
+  ])("«Tema» itself, when another person %s meanwhile: its «Publicar» is refused and writes nothing (PR 7g-4)", async (_, meanwhile) => {
+    const older = await save(null, { presetId: "soft" });
+    await publish(older);
+    await publish(await save(null, { presetId: "bento" }));
+    // The screen of «Tema», opened now: what it sends is what its page hands over (its click, in ui/theme-assistant.test.ts).
+    const screen = propsOf(await ThemePage(), ThemeManager)!;
+    expect(screen.published).toMatchObject({ presetId: "bento" });
+    signIn(a, colleague);
+    await meanwhile(screen.published!.id, older.id);
+    signIn(a, editorA);
+    const mine = await save(null, { presetId: "midnight" });
+    const before = { rows: await themeRows(), audits: await auditCount() };
+    expect(await actions.publishThemeAction({ ...stampOf(mine), publishedId: screen.published!.id })).toEqual({ success: false, error: withId(t.errors.publishedChanged), stale: true });
+    expect({ rows: await themeRows(), audits: await auditCount() }).toEqual(before);
+    // «Cargar la versión vigente»: the draft is still there, and publishing over what is seen now works.
+    const now = propsOf(await ThemePage(), ThemeManager)!;
+    expect(now.draft).toMatchObject({ ...mine, presetId: "midnight" });
+    expect(await actions.publishThemeAction({ ...stampOf(mine), publishedId: now.published?.id ?? null })).toMatchObject({ success: true });
   });
 
   it("a company's color that does not pass with the style chosen is not saved, by the server or by the database", async () => {

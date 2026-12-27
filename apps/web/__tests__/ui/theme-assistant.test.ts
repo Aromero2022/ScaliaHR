@@ -8,8 +8,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
  * and sends, where the focus goes, and what its confirmation says. In
  * Chromium, with the real server, in theme-wizard.spec.ts; what the server
  * refuses, against the local database, in integration/theme-assistant.test.ts.
- * And the first publication's confirmation in «Tema» itself, which said that
- * a published version would be retired when there was none.
+ * And the confirmations of «Tema» itself: publishing and restoring said that
+ * a published version would be retired when there was none; and what its
+ * «Publicar» sends (PR 7g-4).
  */
 
 const fullReload = vi.fn();
@@ -587,19 +588,19 @@ describe("its words (D43)", () => {
   });
 });
 
-describe("the first publication in «Tema» itself (the user's answer 6)", () => {
-  const editor = (published: boolean): ThemeManagerProps => {
-    const version = { id: PUBLISHED_ID, version: 1, status: "published" as const, presetLabel: "Soft", files: "", brand: null, restoredFrom: null, when: "" };
-    return {
-      actions: { ...actions, restore: vi.fn(), reset: vi.fn() },
-      presets: PRESET_LIST,
-      images: NONE,
-      published: published ? { ...SOFT, ...version } : null,
-      draft: { ...DRAFT, ...SOFT },
-      history: [],
-      canEdit: true,
-    };
-  };
+describe("the confirmations of «Tema» itself (the user's answer 6 of PR 7g-3, and PR 7g-4)", () => {
+  const restore = vi.fn<ThemeManagerProps["actions"]["restore"]>();
+  const VERSION = { version: 2, presetLabel: "Soft", loginBrand: false, files: "", brand: null, restoredFrom: null, when: "" };
+  const RETIRED = { ...VERSION, id: "44444444-4444-4444-8444-444444444444", version: 1, status: "retired" as const };
+  const editor = (published: boolean): ThemeManagerProps => ({
+    actions: { ...actions, restore, reset: vi.fn() },
+    presets: PRESET_LIST,
+    images: NONE,
+    published: published ? { ...VERSION, ...SOFT, id: PUBLISHED_ID, status: "published" } : null,
+    draft: { ...DRAFT, ...SOFT },
+    history: [RETIRED],
+    canEdit: true,
+  });
 
   it.each([
     [false, t.publishDialog.firstBody],
@@ -609,5 +610,41 @@ describe("the first publication in «Tema» itself (the user's answer 6)", () =>
     await click(control(t.publish));
     expect(dialog()!.querySelector("p")!.textContent).toBe(body);
     expect(/retirada/.test(dialog()!.textContent ?? "")).toBe(published);
+  });
+
+  it.each([
+    [false, t.restoreDialog.firstBody, null],
+    [true, t.restoreDialog.body, PUBLISHED_ID],
+  ])("restoring with a published version: %s; what it sends does not change", async (published, body, publishedId) => {
+    restore.mockReset().mockResolvedValue({ success: true, data: { message: "Restaurada." } });
+    await act(async () => root.render(createElement(ThemeManager, editor(published))));
+    await click(control(t.restore(1)));
+    expect(dialog()!.querySelector("p")!.textContent).toBe(body);
+    expect(/la que se usa ahora|retirada/.test(dialog()!.textContent ?? "")).toBe(published);
+    await click(control(t.restoreDialog.submit, dialog()!));
+    expect(restore.mock.calls).toEqual([[{ versionId: RETIRED.id, publishedId }]]);
+  });
+
+  it.each([
+    [false, null],
+    [true, PUBLISHED_ID],
+  ])("publishing says which version the screen saw published (%s), so another person's is refused and not replaced", async (published, publishedId) => {
+    actions.publish.mockResolvedValue({ success: false, error: t.errors.publishedChanged, stale: true });
+    await act(async () => root.render(createElement(ThemeManager, editor(published))));
+    await click(control(t.publish));
+    await click(control(t.publishDialog.submit, dialog()!));
+    expect(actions.publish.mock.calls).toEqual([[{ ...refOf(DRAFT), publishedId }]]);
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain(t.errors.publishedChanged);
+    expect(has(t.errors.reloadCurrent)).toBe(true);
+    // Until the page is loaded again nothing more is sent, and what blocks it is that, not a color.
+    for (const name of [t.save, t.publish]) {
+      expect(control(name).getAttribute("aria-disabled"), name).toBe("true");
+      expect(document.getElementById(control(name).getAttribute("aria-describedby")!)!.textContent, name).toBe(t.errors.publishedChanged);
+      await click(control(name));
+    }
+    expect(dialog()).toBeNull();
+    expect(actions.save).not.toHaveBeenCalled();
+    expect(actions.publish).toHaveBeenCalledTimes(1);
+    expect(words()).not.toContain(t.brandBlocked);
   });
 });
