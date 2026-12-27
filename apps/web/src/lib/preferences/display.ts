@@ -15,7 +15,7 @@ export type DisplayPreferences = {
   transparency: (typeof REDUCE_MODES)[number];
 };
 
-export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
+export const DEFAULT_DISPLAY_PREFERENCES: Readonly<DisplayPreferences> = {
   theme: "system",
   contrast: "auto",
   motion: "system",

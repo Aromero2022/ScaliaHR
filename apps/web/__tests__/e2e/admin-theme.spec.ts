@@ -1772,6 +1772,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       await expect(
         page.getByRole("group", { name: messages.appearance.fields.transparency.legend }).getByRole("radio", { name: messages.appearance.fields.transparency.options.reduce }),
       ).toBeChecked();
+      await expectNoWcagViolations(page, "apariencia con Glass publicado y transparencia reducida 1280px");
       expect(asked, "the image is not asked for with the person's own reduced transparency").toEqual([]);
       await setStoredPreferences(e2eAccounts().accounts.empleada.userId, null);
 

@@ -15,7 +15,7 @@ export const DisplayPreferencesSchema = z
   .strict() satisfies z.ZodType<DisplayPreferences>;
 
 /**
- * Saves the person's row in one statement under the session's claims: the
+ * Saves the person's row, new or not, under the session's claims: the
  * database takes the tenant and the person from them, never from the caller,
  * and its policies accept no other row. Throws the database's error; the
  * caller turns it into a safe message (D27). They are read with the session's

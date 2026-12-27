@@ -32,9 +32,11 @@ export function DisplayPreferencesForm({
   const resetButton = useRef<HTMLButtonElement>(null);
   const lastSaving = useRef<"save" | "reset" | null>(null);
 
-  // A button is disabled while saving, which takes the focus away from it: after an error, give it back.
+  // A button is disabled while saving, which takes the focus away from it: after an error, give it back, unless the
+  // person has it somewhere else.
   useEffect(() => {
-    if (saving === null && lastSaving.current !== null) (lastSaving.current === "save" ? saveButton : resetButton).current?.focus();
+    const button = (lastSaving.current === "save" ? saveButton : resetButton).current;
+    if (saving === null && lastSaving.current !== null && document.activeElement === document.body) button?.focus();
     lastSaving.current = saving;
   }, [saving]);
 
@@ -57,7 +59,8 @@ export function DisplayPreferencesForm({
       hint={t.fields[field].hint}
       options={options}
       value={values[field]}
-      onPick={(value) => setValues((all) => ({ ...all, [field]: value }))}
+      // While saving, the options stay as they were sent: the load that follows would drop a later choice.
+      onPick={(value) => saving === null && setValues((all) => ({ ...all, [field]: value }))}
     />
   );
 

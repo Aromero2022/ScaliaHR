@@ -26,12 +26,12 @@ type SessionPersonRow = CurrentUser & { [K in keyof DisplayPreferences]: string 
 /**
  * D35: the signed-in person's employee row, read once per request (the
  * layouts, the page and its server components share it), and with it their
- * display preferences (D18, PR 7h-1): one statement, so a page asks the
- * database for them no more times than before. Read as prisma_app with the
+ * display preferences (D18, PR 7h-1): one statement, so a page reads them
+ * without a query of their own. Read as prisma_app, in a transaction with the
  * session's claims, so RLS decides both rows. Null when the account has no
  * employee row (a valid case, D45) or the token has no tenant (before the MFA
  * step or a required change of password), where RLS would show none; throws
- * CurrentUserUnavailable when the query fails.
+ * CurrentUserUnavailable when the query fails, for either table.
  */
 const getSessionPerson = cache(async (): Promise<SessionPerson | null> => {
   const session = await getClaims();
@@ -74,9 +74,10 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 /**
  * D18, D40 (PR 7h-1): how the signed-in person chose to see the app; the
  * defaults without a session, without a tenant or without a choice. Null when
- * they could not be read, which is already in the logs: the page then shows
- * the defaults (it always renders), and «Apariencia» shows the error instead
- * of a form that would save over what it did not read.
+ * they could not be read, which is already in the logs: <html> then has the
+ * defaults, and «Apariencia» shows an error instead of a form that would save
+ * over what it did not read (the shell's own error, D45, when the query failed;
+ * the page's, when only the stored values could not be used).
  */
 export async function getDisplayPreferences(): Promise<DisplayPreferences | null> {
   try {

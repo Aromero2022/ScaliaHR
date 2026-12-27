@@ -2041,9 +2041,10 @@ come in PR 7h-2.
   from the default privileges new tables had before D77, so it is not a
   precedent.
 - **Who may save:** the chain of «Mis avisos» (D59,
-  `updateMyNotificationPreference`): `limitWrite`, zod `.strict()`, the session's
+  `saveMyNotificationPreferences`): `limitWrite`, zod `.strict()`, the session's
   company, the person's row, their own row alone, and `safeError` with the
-  request id. No `can()` and no AAL2 of its own: it is the person's own setting,
+  request id. The user asked for that same chain for AAL2 and `can()`, with no
+  new rule, and it has neither of its own: it is the person's own setting,
   and a token still waiting for the MFA step has no company (D68), so it reads
   and writes nothing. It leaves no audit entry, because it changes what one
   person sees and nothing of the company's.
@@ -2052,10 +2053,15 @@ come in PR 7h-2.
   row can never travel with it. The person's own row is read once per request
   (`getCurrentUser`, D35), and it brings both now. That read moved from the Data
   API to `prisma_app` with the session's claims, the one role with a grant on
-  the new table; RLS decides as before.
-- **If they cannot be read**, the page shows today's values and the logs say so;
-  «Apariencia» shows the error with the request id and no form, so nobody saves
-  over what could not be read.
+  the new table; RLS decides as before. It takes a connection of the pool for a
+  short transaction, on every page and action that asks who the person is.
+- **If they cannot be read**, `<html>` has today's values, the logs say so and
+  nobody can save over what was not read. A query that fails leaves the person
+  unread too, so every protected page shows the error of D45 with its request id
+  instead of its content; the migration must therefore be applied before the
+  code that reads the table. A stored value the code does not know (a newer
+  version's) leaves the pages as always, and «Apariencia» shows its own error
+  with the request id and no form.
 - They are not in the ARCO export yet: an own PR after 7h-2 adds them, with the
   notices' choices and the favorite tools (the user's answer 8).
 
@@ -5796,9 +5802,15 @@ ever wrote.
   operating system. `<html>` belongs to the root layout, which a soft
   navigation keeps, so signing in, passing the MFA step, signing out and saving
   «Apariencia» load the page in full (`fullNavigate`, `fullReload`, D70). Two
-  people in the same browser never see each other's choice.
+  people in the same browser never see each other's choice. One limit: a session
+  that ends by itself (it expires, or HR revokes it) while the person moves
+  inside the app opens the login without a full load, so that login keeps their
+  light or dark until the next load, which signing in always does.
+- Signing out no longer depends on an answer: when Auth does not give one, the
+  session is removed from this browser all the same before the login opens. The
+  person's other devices stay signed in then, since only Auth can end those.
 - **Less motion** sets the three `--motion-*` tokens to 0, stops the skeletons'
-  pulse and turns off Tailwind's `motion-safe:` (its variant now asks for both:
+  shimmer and turns off Tailwind's `motion-safe:` (its variant now asks for both:
   the device does not ask for less, and the person did not either).
   `MotionConfig` goes to `"always"` for `motion/react` (D51); without the choice
   it stays in `"user"`.
@@ -5809,8 +5821,9 @@ ever wrote.
   there this choice is the only way.
 - **No new rule sets a color.** Light, dark and high contrast are the blocks of
   `themeCss()` that the attributes already chose. `theme/theme-css.test.ts`
-  reads the new rules and fails if one names a color or a color token; D41 is
-  as it was.
+  reads the new rules and fails if one writes a color or gives a color token
+  another value: Glass's surfaces only take the theme's own solid colors, as they
+  already did. D41 is as it was.
 
 ---
 

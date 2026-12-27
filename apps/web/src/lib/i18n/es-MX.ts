@@ -2045,7 +2045,6 @@ export const messages = {
     ec_personal_information: { module: "Empleados", label: "Cambios de datos personales" },
     ec_compensation: { module: "Empleados", label: "Cambios de compensación" },
   } satisfies Readonly<Record<string, { module: string; label: string }>>,
-  // D59 (Phase 10, PR 4): the person's notices, the company's defaults and unsubscribing from an email.
   // D18, D40 (PR 7h-1): how each person sees the app, at /profile/appearance.
   appearance: {
     profileLink: "Apariencia",
@@ -2065,7 +2064,7 @@ export const messages = {
       },
       motion: {
         legend: "Reducir movimiento",
-        hint: "Quita las animaciones: lo que se abre, se cierra o se carga cambia de una vez.",
+        hint: "Quita las animaciones: lo que se abre, se cierra o se carga cambia al instante.",
         options: { system: "Según mi equipo", reduce: "Reducir siempre" },
       },
       transparency: {
@@ -2074,7 +2073,7 @@ export const messages = {
         options: { system: "Según mi equipo", reduce: "Reducir siempre" },
       },
     },
-    deviceNote: "«Según mi equipo» sigue la configuración de tu teléfono o computadora. «Restablecer» deja así todas tus opciones.",
+    deviceNote: "«Según mi equipo» sigue la configuración de tu teléfono o computadora. «Restablecer» pone todas tus opciones en «Según mi equipo».",
     save: "Guardar cambios",
     reset: "Restablecer",
     saved: "Guardamos tu apariencia.",
@@ -2083,6 +2082,7 @@ export const messages = {
     invalidInput: "Revisa tus opciones e intenta de nuevo.",
     loadError: "No se pudo cargar tu apariencia.",
   },
+  // D59 (Phase 10, PR 4): the person's notices, the company's defaults and unsubscribing from an email.
   notifications: {
     heading: "Avisos",
     subheading: "Elige qué avisos de solicitudes te llegan por correo y por notificación push.",

@@ -11,7 +11,8 @@
 //    it, and the page has it with scripts off.
 // 4. The form: it saves, says so, survives a load, «Restablecer» changes the
 //    row and keeps it, and two people in the same browser never see each
-//    other's choice.
+//    other's choice. Without an answer from the server nothing is lost, and
+//    signing out still ends the session of this browser.
 import { expect, test, type Page } from "@playwright/test";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { DEFAULT_DISPLAY_PREFERENCES } from "../../src/lib/preferences/display";
@@ -218,6 +219,16 @@ test.describe("apariencia de cada persona (D18, D40, PR 7h-1)", () => {
       expect(seen.changes, `${path}: <html> after the server's HTML`).toEqual([]);
       expect(seen.canvas, `${path}: one background, from the first frame`).toEqual([seen.now]);
     }
+    // Control: the observer and the frames do see a change made after the load.
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const w = window as unknown as { __changes: string[]; __canvas: string[] };
+          return [w.__changes, w.__canvas.length];
+        }),
+      )
+      .toEqual([["HTML data-theme"], 2]);
     expect(problems()).toEqual([]);
 
     const still = await browser.newContext({ storageState: storageStatePath("preferencias"), javaScriptEnabled: false, colorScheme: "light" });
@@ -280,6 +291,28 @@ test.describe("apariencia de cada persona (D18, D40, PR 7h-1)", () => {
     // The row stays, with the defaults: nothing was deleted.
     expect(await storedPreferences(person())).toEqual(DEFAULT_DISPLAY_PREFERENCES);
     expect(problems()).toEqual([]);
+  });
+
+  test("sin respuesta del servidor: guardar lo dice en su lugar y no pierde nada, y salir cierra la sesión de este equipo", async ({ page }) => {
+    const problems = watchPage(page);
+    const besidesTheStopped = () => problems().filter((p) => !p.includes("net::ERR_FAILED"));
+    await openProtected(page, SCREEN);
+    await page.route(`**${SCREEN}`, (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+    const dark = page.getByRole("radio", { name: t.fields.theme.options.dark, exact: true });
+    await dark.check();
+    await page.getByRole("button", { name: t.save }).click();
+    await expect(page.getByRole("alert").filter({ hasText: t.saveError })).toBeVisible();
+    // The button lost the focus while it was disabled, and has it again.
+    await expect(page.getByRole("button", { name: t.save })).toBeFocused();
+    await expect(dark).toBeChecked();
+    expect(await storedPreferences(person())).toBeNull();
+
+    await page.route("**/auth/v1/logout**", (route) => route.abort());
+    await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await page.waitForURL(/\/login$/);
+    await page.goto("/dashboard");
+    await expect(page, "no session is left in this browser").toHaveURL(/\/login/);
+    expect(besidesTheStopped()).toEqual([]);
   });
 });
 

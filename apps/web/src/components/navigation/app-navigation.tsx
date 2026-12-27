@@ -243,7 +243,10 @@ function useSignOut() {
   return async () => {
     // D70: a notice still waiting for its page is not left to whoever signs in next in this tab.
     dropPendingNotice();
-    await createClient().auth.signOut();
+    const { auth } = createClient();
+    // Without an answer from Auth, signOut() leaves the session in this browser: signing out of this device alone does not need one.
+    const failed = await auth.signOut().then(({ error }) => error, (error: unknown) => error);
+    if (failed) await auth.signOut({ scope: "local" });
     // D18 (PR 7h-1): a full load, so this person's theme and preferences do not stay on <html>.
     fullNavigate("/login");
   };

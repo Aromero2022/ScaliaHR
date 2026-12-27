@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * D18, D40 (PR 7h-1): the form of «Apariencia». It always sends every value,
  * so a transparency it does not show stays as stored; «Restablecer» saves the
  * defaults of all of them; a saved change loads the page in full, and a
- * refusal is said in place with the focus back on the button.
+ * refusal is said in place, with the focus back on the button that lost it.
  */
 const fullReload = vi.fn();
 vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (...a: unknown[]) => fullReload(...a) }));
@@ -86,7 +86,11 @@ describe("DisplayPreferencesForm", () => {
   });
 
   it.each([t.save, t.reset])("«%s»: a refusal is said in place, keeps the choices and gives the focus back", async (label) => {
-    save.mockResolvedValueOnce({ error: "No se pudo guardar tu apariencia. Código: req-1" });
+    // A browser takes the focus from a button that becomes disabled; jsdom leaves it there.
+    save.mockImplementationOnce(async () => {
+      button(label).blur();
+      return { error: "No se pudo guardar tu apariencia. Código: req-1" };
+    });
     await show();
     await press(option("Claro u oscuro", "Oscuro"));
     button(label).focus();
@@ -99,6 +103,29 @@ describe("DisplayPreferencesForm", () => {
     await press(button(label));
     expect(container.querySelector("[role='alert']")).toBeNull();
     expect(fullReload).toHaveBeenCalledOnce();
+  });
+
+  it("a refusal leaves the focus where the person has it, not on the button", async () => {
+    save.mockResolvedValueOnce({ error: "No se pudo guardar tu apariencia." });
+    await show();
+    option("Más contraste", "Siempre").focus();
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    expect(container.querySelector("[role='alert']")).not.toBeNull();
+    expect(document.activeElement).toBe(option("Más contraste", "Siempre"));
+  });
+
+  it("while it saves, the options stay as they were sent", async () => {
+    let answer!: (result: { error?: string }) => void;
+    save.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await show();
+    await press(option("Claro u oscuro", "Oscuro"));
+    await press(button(t.save));
+    await press(option("Claro u oscuro", "Claro"));
+    expect(checked()[0]).toBe("dark");
+    // Once it is refused, they can change again.
+    await act(async () => answer({ error: "No se pudo guardar tu apariencia." }));
+    await press(option("Claro u oscuro", "Claro"));
+    expect(checked()[0]).toBe("light");
   });
 
   it("says the generic error when the action cannot be reached", async () => {

@@ -46,7 +46,7 @@ let a: TestTenant;
 let b: TestTenant;
 let colleague: TestUser;
 
-type Claims = { sub: string; tenant_id: string; role: "authenticated" };
+type Claims = { sub: string; tenant_id?: string; role: "authenticated" };
 const claimsOf = (t: TestTenant, user: TestUser): Claims => ({ sub: user.authId, tenant_id: t.id, role: "authenticated" });
 
 function signIn(t: TestTenant | null, user: TestUser, aal: "aal1" | "aal2" = "aal1") {
@@ -200,7 +200,8 @@ describe("rows, as prisma_app with the session's claims", () => {
     const fresh = new pg.Client({ connectionString: env.prismaAppDbUrl });
     await fresh.connect();
     try {
-      for (const claims of [null, { ...claimsOf(a, a.employee), tenant_id: "" }]) {
+      const { tenant_id: _none, ...withoutTenant } = claimsOf(a, a.employee);
+      for (const claims of [null, withoutTenant, { ...withoutTenant, tenant_id: "" }]) {
         expect(await asApp(claims, `SELECT user_id FROM ${TABLE}`, [], fresh)).toEqual({ rows: [], rowCount: 0 });
         expect((await asApp(claims, `UPDATE ${TABLE} SET theme_mode = 'system'`, [], fresh)).rowCount).toBe(0);
         expect((await asApp(claims, INSERT, [a.id, a.admin.userId], fresh)).code).toBe(DENIED);

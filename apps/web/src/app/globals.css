@@ -230,7 +230,7 @@
 
 /* D43: page skeleton. It shows only after 400 ms, with CSS alone (no script, so
    the nonce CSP of D29 is untouched), and the shimmer stops with
-   prefers-reduced-motion. */
+   prefers-reduced-motion or the person's own choice (PR 7h-1). */
 @layer components {
   .skeleton-region {
     opacity: 0;

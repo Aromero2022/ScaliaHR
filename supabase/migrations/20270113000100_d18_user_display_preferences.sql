@@ -17,8 +17,9 @@
 -- does not serve it.
 --
 -- The table's only foreign key is the person's, which carries the tenant's
--- (users.tenant_id). It has no ON DELETE action: whoever removes a tenant's
--- rows removes these first, as restore-tenant.mjs does with every table.
+-- (users.tenant_id). It has no ON DELETE action: nothing removes these rows on
+-- its own. A restore deletes and puts back every table of the tenant, this one
+-- included (tenant_backup_tables), with the foreign keys checked at the end.
 
 -- ─── 1. The table ───────────────────────────────────────────────────────────
 
@@ -102,8 +103,11 @@ BEGIN
        SELECT 1 FROM pg_policies p
        WHERE p.schemaname = 'public' AND p.tablename = 'user_display_preferences'
          AND (p.roles <> ARRAY['prisma_app']::name[]
-              OR position('requesting_tenant_id()' IN coalesce(p.with_check, p.qual)) = 0
-              OR position('current_app_user_id()' IN coalesce(p.with_check, p.qual)) = 0)
+              -- Each clause it has: UPDATE has both, and a null one is not looked at.
+              OR position('requesting_tenant_id()' IN p.qual) = 0
+              OR position('current_app_user_id()' IN p.qual) = 0
+              OR position('requesting_tenant_id()' IN p.with_check) = 0
+              OR position('current_app_user_id()' IN p.with_check) = 0)
      ) THEN
     RAISE EXCEPTION 'D18: user_display_preferences takes the three own-row policies of prisma_app and no other';
   END IF;
