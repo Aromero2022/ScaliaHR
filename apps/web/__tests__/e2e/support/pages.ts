@@ -251,6 +251,44 @@ export async function layoutProblems(page: Page): Promise<LayoutReport> {
 }
 
 /**
+ * Nothing of the page is lost: no horizontal scroll, no overlap, nothing out of reach, and no text cut or wider than
+ * its box that was whole in `before` (the same page with its text at 100 %).
+ */
+export function expectWhole(report: LayoutReport, where: string, before?: LayoutReport): void {
+  expect(report.horizontalScroll, `${where}: horizontal scroll`).toBe(0);
+  expect(report.overlaps, `${where}: overlapping text or controls`).toEqual([]);
+  expect(report.offscreen, `${where}: text off the left edge`).toEqual([]);
+  expect(report.unreachable, `${where}: text of a fixed or sticky bar outside the window`).toEqual([]);
+  expect(report.clipped.filter((c) => !before?.clipped.includes(c)), `${where}: text cut only with the larger text`).toEqual([]);
+  expect(report.spilled.filter((c) => !before?.spilled.includes(c)), `${where}: text wider than its box`).toEqual([]);
+}
+
+/**
+ * What a preset, and a person's font size or density (PR 7h-2), must leave
+ * alone: the landmarks and the links of every navigation, in order, and where
+ * each landmark is: shown or hidden, its position, and its side of <main> (a
+ * sidebar stays a sidebar, a bar stays a bar). Sides, not pixels: a preset's
+ * font may change heights.
+ */
+export const structure = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector("main")?.getBoundingClientRect();
+    const place = (el: Element) => {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (s.display === "none" || s.visibility === "hidden" || r.width === 0 || r.height === 0) return "hidden";
+      const side = !main || el.tagName === "MAIN" ? "" : r.right <= main.left + 1 ? " left" : r.left >= main.right - 1 ? " right" : " across";
+      return `${s.position}${side}`;
+    };
+    return {
+      landmarks: [...document.querySelectorAll("header, nav, main, aside, footer")].map(
+        (el) => `${el.tagName}:${el.getAttribute("aria-label") ?? ""}:${place(el)}`,
+      ),
+      links: [...document.querySelectorAll("nav a")].map((a) => `${a.getAttribute("href")}|${a.textContent?.trim()}`),
+    };
+  });
+
+/**
  * A full-page screenshot with the fixed bars where a person sees them. A
  * Playwright fullPage screenshot leaves a fixed dock where it was in the
  * window, halfway down the picture; here the window grows to the page's

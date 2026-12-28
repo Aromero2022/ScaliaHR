@@ -152,14 +152,14 @@ export default function SkillsHubDashboard({
         )}
       </div>
 
-      {/* Tabs */}
+      {/* Tabs. They wrap when a larger font size leaves no room for all of them at 360 px (PR 7h-2). */}
       <div className="flex flex-wrap gap-1 rounded-lg bg-surface-muted p-1">
         {tabs.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={clsx(
-              "flex-1 rounded-md px-3 py-2 text-sm font-medium transition sm:px-4",
+              "min-h-11 flex-1 rounded-md px-3 py-2 text-sm font-medium transition sm:px-4",
               activeTab === tab.key
                 ? "bg-accent text-on-accent shadow-sm"
                 : "text-fg-muted hover:text-fg"
