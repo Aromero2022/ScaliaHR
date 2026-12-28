@@ -106,7 +106,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
   function handleExport() {
     if (!selectedRequest) return;
     startTransition(async () => {
-      const result = await exportUserData(selectedRequest.subjectId);
+      const result = await exportUserData(selectedRequest.id);
       if (result.success) {
         const blob = new Blob([result.data.json], { type: "application/json" });
         const url = URL.createObjectURL(blob);
