@@ -84,11 +84,11 @@ export default async function UserAccountsPage() {
   ]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-section">
       <ToolPageHeader tool={tool} />
       {locks && !edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
       {read === null ? null : read.error !== null ? (
-        <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
+        <div data-glass-card className="rounded-xl border border-line bg-surface p-card">
           <LoadError message={read.error} />
         </div>
       ) : (

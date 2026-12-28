@@ -123,9 +123,9 @@ export default async function DashboardPage() {
       {/* 9c PR 6d: the dashboard grid. Information and goals side by side when
           two 26rem columns and the gap fit, one column below that (1.4.10).
           Columns in rem (D44). */}
-      <div data-dashboard-grid="" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] items-start gap-6">
+      <div data-dashboard-grid="" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] items-start gap-section">
       {/* Profile Summary */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.myInformation}
         </h2>
@@ -141,7 +141,7 @@ export default async function DashboardPage() {
       </section>
 
       {/* Goals */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.myGoals}
         </h2>

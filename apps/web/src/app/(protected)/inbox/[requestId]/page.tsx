@@ -40,7 +40,7 @@ export default async function InboxRequestPage({ params }: { params: Promise<{ r
   // D59 (PR 7): the request, its actions and its log render on the client from this view, which an action
   // replaces with the one it answers with (actOnRequest revalidates no path); key: another request starts afresh.
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <Link href="/inbox" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
         {t.back}

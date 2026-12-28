@@ -55,7 +55,7 @@ export default async function InboxPage({
     type === undefined ? null : type === null ? t.typeInvalid : t.filteredByType(knownRequestType(type)?.label ?? rows[0]?.title ?? type);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>

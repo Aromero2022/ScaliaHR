@@ -127,7 +127,7 @@ export default async function ProfilePage() {
       </div>
 
       {/* Details card */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-lg font-semibold text-fg">{t.personalData}</h2>
         {personalError ? (
           <LoadError message={personalError} />
@@ -151,7 +151,7 @@ export default async function ProfilePage() {
       </section>
 
       {/* Job Info card */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.jobInformation}
         </h2>
@@ -162,7 +162,7 @@ export default async function ProfilePage() {
       </section>
 
       {/* 9-Box scores */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.talentReview}
         </h2>
@@ -177,7 +177,7 @@ export default async function ProfilePage() {
       </section>
 
       {/* Feedback */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.feedbackReceived}
         </h2>

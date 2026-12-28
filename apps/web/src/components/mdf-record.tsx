@@ -103,7 +103,7 @@ export default function MdfRecord({ object, initialRecord, canEdit, inUse, optio
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {stale && (
         <p id="mdf-stale" tabIndex={-1} role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
           {m.errors.viewStale}
@@ -115,7 +115,7 @@ export default function MdfRecord({ object, initialRecord, canEdit, inUse, optio
         </p>
       )}
 
-      <section aria-labelledby="mdf-record-heading" data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-6">
+      <section aria-labelledby="mdf-record-heading" data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-card">
         <h2 id="mdf-record-heading" tabIndex={-1} className="text-lg font-semibold text-fg">
           {d.heading}
         </h2>

@@ -99,7 +99,7 @@ export default async function ThemePage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-section">
       <ToolPageHeader tool={tool} />
       {!edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
       {read.error !== null || images === null ? (
@@ -158,7 +158,7 @@ function AssistantLink({ invite }: { invite: boolean }) {
     );
   }
   return (
-    <section aria-labelledby="theme-invite" data-glass-card className="space-y-3 rounded-xl border border-accent-fg bg-surface p-6 ring-1 ring-accent-fg">
+    <section aria-labelledby="theme-invite" data-glass-card className="space-y-3 rounded-xl border border-accent-fg bg-surface p-card ring-1 ring-accent-fg">
       <h2 id="theme-invite" className="text-base font-semibold text-fg">
         {t.assistant.invite.heading}
       </h2>

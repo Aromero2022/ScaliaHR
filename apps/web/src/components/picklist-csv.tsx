@@ -93,7 +93,7 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
   }
 
   return (
-    <section aria-labelledby={headingId} data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-6">
+    <section aria-labelledby={headingId} data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-card">
       <h2 id={headingId} className="text-base font-semibold text-fg">
         {canEdit ? c.heading : c.exportHeading}
       </h2>

@@ -50,7 +50,7 @@ export function Table<Row>({
         <div role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
           <div role="row" className="text-xs font-medium uppercase tracking-wider text-fg-subtle md:table-row md:border-b md:border-line">
             {columns.map((c) => (
-              <div key={c.key} role="columnheader" className="md:table-cell md:px-6 md:py-3 md:align-middle">
+              <div key={c.key} role="columnheader" className="md:table-cell md:px-card md:py-row-head md:align-middle">
                 {c.action ? <span className="sr-only">{c.header}</span> : c.header}
               </div>
             ))}
@@ -63,7 +63,7 @@ export function Table<Row>({
                 <div
                   key={c.key}
                   role="cell"
-                  className={`block md:table-cell md:align-middle ${c.className ?? "px-6 py-4 text-fg-muted"} max-md:min-w-0 max-md:break-words max-md:p-0 max-md:text-left max-md:empty:hidden`}
+                  className={`block md:table-cell md:align-middle ${c.className ?? "px-card py-row text-fg-muted"} max-md:min-w-0 max-md:break-words max-md:p-0 max-md:text-left max-md:empty:hidden`}
                 >
                   {!c.action && (
                     <span className="mb-1 block font-sans text-xs font-medium uppercase tracking-wider text-fg-subtle md:hidden">{c.header}</span>

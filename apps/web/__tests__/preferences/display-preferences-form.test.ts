@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * D18, D40 (PR 7h-1): the form of «Apariencia». It always sends every value,
+ * D18, D40 (PR 7h-1, 7h-2): the form of «Apariencia». It always sends every value,
  * so a transparency it does not show stays as stored; «Restablecer» saves the
  * defaults of all of them; a saved change loads the page in full, and a
  * refusal is said in place, with the focus back on the button that lost it.
@@ -29,6 +29,7 @@ const group = (legend: string) => [...container.querySelectorAll("fieldset")].fi
 const option = (legend: string, label: string) => [...group(legend).querySelectorAll("label")].find((l) => l.textContent === label)!.querySelector("input")!;
 const button = (label: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === label)!;
 const press = (element: HTMLElement) => act(async () => element.click());
+const ALL_CHOSEN: DisplayPreferences = { theme: "dark", contrast: "more", motion: "reduce", transparency: "reduce", fontSize: "extra_large", density: "compact" };
 const checked = () => [...container.querySelectorAll<HTMLInputElement>("input:checked")].map((i) => i.value);
 
 beforeEach(() => {
@@ -45,15 +46,24 @@ afterEach(() => {
 
 describe("DisplayPreferencesForm", () => {
   it("shows each preference as a named group of options, with what is stored chosen", async () => {
-    await show({ theme: "dark", contrast: "more", motion: "reduce", transparency: "reduce" });
-    expect([...container.querySelectorAll("legend h2")].map((h) => h.textContent)).toEqual(["Claro u oscuro", "Más contraste", "Reducir movimiento", "Reducir transparencia"]);
+    await show(ALL_CHOSEN);
+    expect([...container.querySelectorAll("legend h2")].map((h) => h.textContent)).toEqual([
+      "Claro u oscuro",
+      "Más contraste",
+      "Tamaño de letra",
+      "Densidad",
+      "Reducir movimiento",
+      "Reducir transparencia",
+    ]);
     expect([...group("Claro u oscuro").querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Según mi equipo", "Claro", "Oscuro"]);
-    expect(checked()).toEqual(["dark", "more", "reduce", "reduce"]);
+    expect([...group("Tamaño de letra").querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Normal", "Grande", "Muy grande"]);
+    expect([...group("Densidad").querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Cómoda", "Compacta"]);
+    expect(checked()).toEqual(["dark", "more", "extra_large", "compact", "reduce", "reduce"]);
     for (const fieldset of container.querySelectorAll("fieldset")) {
       expect(document.getElementById(fieldset.getAttribute("aria-describedby")!)?.textContent).toBeTruthy();
       expect(new Set([...fieldset.querySelectorAll("input")].map((i) => i.name)).size).toBe(1);
     }
-    expect(new Set([...container.querySelectorAll("input")].map((i) => i.name)).size).toBe(4);
+    expect(new Set([...container.querySelectorAll("input")].map((i) => i.name)).size).toBe(6);
     expect(container.querySelector("form")!.getAttribute("autocomplete")).toBe("off");
   });
 
@@ -61,9 +71,18 @@ describe("DisplayPreferencesForm", () => {
     await show();
     await press(option("Claro u oscuro", "Oscuro"));
     await press(option("Reducir movimiento", "Reducir siempre"));
+    await press(option("Tamaño de letra", "Grande"));
+    await press(option("Densidad", "Compacta"));
     expect(save).not.toHaveBeenCalled();
     await act(async () => container.querySelector("form")!.requestSubmit());
-    expect(save).toHaveBeenCalledExactlyOnceWith({ theme: "dark", contrast: "auto", motion: "reduce", transparency: "system" });
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      theme: "dark",
+      contrast: "auto",
+      motion: "reduce",
+      transparency: "system",
+      fontSize: "large",
+      density: "compact",
+    });
     expect(fullReload).toHaveBeenCalledExactlyOnceWith(t.saved);
     expect(button(t.save).disabled).toBe(true);
     expect(button(t.reset).disabled).toBe(true);
@@ -74,14 +93,28 @@ describe("DisplayPreferencesForm", () => {
     expect(container.textContent).not.toContain("Reducir transparencia");
     await press(option("Claro u oscuro", "Claro"));
     await press(button(t.save));
-    expect(save).toHaveBeenCalledExactlyOnceWith({ theme: "light", contrast: "auto", motion: "system", transparency: "reduce" });
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      theme: "light",
+      contrast: "auto",
+      motion: "system",
+      transparency: "reduce",
+      fontSize: "normal",
+      density: "comfortable",
+    });
   });
 
   it("«Restablecer» saves the defaults of every preference, whatever is chosen on the page", async () => {
-    await show({ theme: "dark", contrast: "more", motion: "reduce", transparency: "reduce" }, false);
+    await show(ALL_CHOSEN, false);
     await press(option("Claro u oscuro", "Claro"));
     await press(button(t.reset));
-    expect(save).toHaveBeenCalledExactlyOnceWith(DEFAULT_DISPLAY_PREFERENCES);
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      theme: "system",
+      contrast: "auto",
+      motion: "system",
+      transparency: "system",
+      fontSize: "normal",
+      density: "comfortable",
+    });
     expect(fullReload).toHaveBeenCalledExactlyOnceWith(t.resetDone);
   });
 

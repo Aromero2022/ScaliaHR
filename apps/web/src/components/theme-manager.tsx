@@ -105,7 +105,7 @@ import { FONT_STACKS, type PresetId, type ThemePreset } from "@/lib/theme/tokens
 // theme-choices.tsx and theme-confirm.tsx.
 const t = messages.themeManager;
 
-const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
+const CARD = "space-y-5 rounded-xl border border-line bg-surface p-card";
 const SWATCH = "h-5 w-5 shrink-0 rounded-sm border border-line";
 
 /** A version as the screen shows it: its preset's name, its files, its brand and its date, already formatted on the server. */
@@ -365,7 +365,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   const note = why ?? (!blocked && dirty ? "theme-unsaved" : undefined);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <section aria-labelledby="theme-published" data-glass-card className={CARD}>
         <h2 id="theme-published" className="text-base font-semibold text-fg">
           {t.publishedHeading}

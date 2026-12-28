@@ -2613,6 +2613,8 @@ model user_display_preferences {
   transparency_mode String   @default("system")
   created_at        DateTime @default(now()) @db.Timestamptz(6)
   updated_at        DateTime @default(now()) @db.Timestamptz(6)
+  font_size         String   @default("normal")
+  density           String   @default("comfortable")
   users             User     @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "user_display_preferences_user_fkey")
 
   @@id([tenant_id, user_id])

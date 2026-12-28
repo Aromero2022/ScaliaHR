@@ -22,9 +22,9 @@ import { CurrentUserUnavailable, currentUserOrError, getCurrentUser, getDisplayP
 
 const err = vi.spyOn(console, "error").mockImplementation(() => {});
 const user = { id: "u-1", tenant_id: "t-1", position_id: null };
-const none = { theme: null, contrast: null, motion: null, transparency: null };
-const chosen = { theme: "dark", contrast: "more", motion: "reduce", transparency: "reduce" };
-const defaults = { theme: "system", contrast: "auto", motion: "system", transparency: "system" };
+const none = { theme: null, contrast: null, motion: null, transparency: null, fontSize: null, density: null };
+const chosen = { theme: "dark", contrast: "more", motion: "reduce", transparency: "reduce", fontSize: "extra_large", density: "compact" };
+const defaults = { theme: "system", contrast: "auto", motion: "system", transparency: "system", fontSize: "normal", density: "comfortable" };
 const denied = Object.assign(new Error("permission denied for table users"), { code: "P2010", meta: { code: "42501" } });
 const logged = () => err.mock.calls.map((call) => JSON.parse(String(call[0])));
 
@@ -45,6 +45,9 @@ describe("getCurrentUser (D35, D45)", () => {
     expect(claims.values).toEqual([JSON.stringify({ sub: "auth-1", tenant_id: "t-1", role: "authenticated" })]);
     expect(read.sql).toMatch(/FROM public\.users u LEFT JOIN public\.user_display_preferences p ON p\.tenant_id = u\.tenant_id AND p\.user_id = u\.id WHERE u\.auth_uid = \?::uuid$/);
     expect(read.values).toEqual(["auth-1"]);
+    // Each preference under its own name, so the row is what the zod schema reads.
+    const names = { theme: "theme_mode", contrast: "contrast_mode", motion: "motion_mode", transparency: "transparency_mode", fontSize: "font_size", density: "density" };
+    for (const [key, column] of Object.entries(names)) expect(read.sql).toMatch(key === column ? new RegExp(`p\\.${column} `) : new RegExp(`p\\.${column} AS "?${key}"?[, ]`));
   });
 
   it("is null without a session or without a tenant in it, asking nothing, and null for an account without an employee row", async () => {
@@ -110,6 +113,8 @@ describe("getDisplayPreferences (D18, D40, PR 7h-1)", () => {
   it.each([
     ["a value outside its list", { ...chosen, theme: "sepia" }],
     ["a value missing beside others", { ...chosen, motion: null }],
+    ["a font size outside its list", { ...chosen, fontSize: "small" }],
+    ["a density outside its list", { ...chosen, density: "tight" }],
   ])("is null and logged with %s, and the person is still read", async (_, stored) => {
     answer = async () => [{ ...user, ...stored }];
     await expect(getDisplayPreferences()).resolves.toBeNull();

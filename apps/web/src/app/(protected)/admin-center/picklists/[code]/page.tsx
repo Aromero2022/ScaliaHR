@@ -41,7 +41,7 @@ export default async function PicklistDetailPage({ params }: { params: Promise<{
   const name = picklist ? labelIn(picklist.labels, "es-MX", picklist.code) : p.current;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip>
         <nav aria-label={p.breadcrumb} className="flex flex-wrap items-center gap-2">
           <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">

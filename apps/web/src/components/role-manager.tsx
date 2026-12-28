@@ -68,7 +68,7 @@ export default function RoleManager({ initialView, rolesError = null, groupsErro
   const editingRole = editing?.roleId ? view.roles.find((r) => r.id === editing.roleId) ?? null : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {stale && (
         <p role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
           {t.errors.viewStale}
@@ -89,7 +89,7 @@ export default function RoleManager({ initialView, rolesError = null, groupsErro
         />
       ) : (
         <div data-glass-card className="rounded-xl border border-line bg-surface">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-card py-4">
             <h2 className="text-lg font-semibold text-fg">{t.rolesHeading(rolesError ? null : view.roles.length)}</h2>
             {!rolesError && !groupsError && (
               <Button
@@ -105,7 +105,7 @@ export default function RoleManager({ initialView, rolesError = null, groupsErro
           </div>
 
           {rolesError ? (
-            <div className="p-4 md:p-6">
+            <div className="p-4 md:p-card">
               <LoadError message={rolesError} />
             </div>
           ) : (
@@ -213,7 +213,7 @@ function RoleRow({
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-6"
+        className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-card md:py-row"
       >
         {/* Only phrasing content inside a button: spans laid out as blocks. The text takes at least 12rem
             before the counts wrap below it, so at 200 % text no word is wider than its box (WCAG 1.4.4). */}
@@ -224,7 +224,7 @@ function RoleRow({
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-fg">{role.name}</span>
             {role.isAdminRole && (
-              <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-[10px] font-medium text-warning-fg">{t.adminBadge}</span>
+              <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-[0.625rem] font-medium text-warning-fg">{t.adminBadge}</span>
             )}
           </span>
           <span className="block text-sm text-fg-muted">{role.description ?? t.noDescription}</span>
@@ -246,8 +246,8 @@ function RoleRow({
       </button>
 
       {expanded && (
-        <div id={panelId} className="border-t border-line bg-canvas px-4 py-4 md:px-6">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div id={panelId} className="border-t border-line bg-canvas px-4 py-4 md:px-card">
+          <div className="grid grid-cols-1 gap-section lg:grid-cols-2">
             <div>
               <h3 className="mb-3 text-sm font-semibold text-fg-muted">{e.permissionsHeading}</h3>
               {role.permissions.length === 0 ? (
@@ -306,17 +306,17 @@ function RoleRow({
 function GroupList({ groups, error }: { groups: GroupView[]; error: string | null }) {
   return (
     <div data-glass-card className="rounded-xl border border-line bg-surface">
-      <div className="border-b border-line px-6 py-4">
+      <div className="border-b border-line px-card py-4">
         <h2 className="text-lg font-semibold text-fg">{t.groupsHeading(error ? null : groups.length)}</h2>
       </div>
       {error ? (
-        <div className="p-4 md:p-6">
+        <div className="p-4 md:p-card">
           <LoadError message={error} />
         </div>
       ) : (
         <ul className="divide-y divide-line">
           {groups.map((g) => (
-            <li key={g.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 md:px-6">
+            <li key={g.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 md:px-card md:py-row">
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-fg">{g.name}</p>
                 <p className="text-sm text-fg-muted">{g.description ?? t.noDescription}</p>

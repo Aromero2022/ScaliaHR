@@ -52,7 +52,7 @@ describe("AppearancePage", () => {
     getPageTheme.mockResolvedValue({ presetId });
     const html = await show();
     expect(html).toContain("<form");
-    expect(html).toContain(t.fields.motion.legend);
+    for (const field of ["theme", "contrast", "fontSize", "density", "motion"] as const) expect(html).toContain(t.fields[field].legend);
     expect(html).not.toContain(t.fields.transparency.legend);
   });
 

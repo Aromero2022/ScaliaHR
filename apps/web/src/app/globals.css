@@ -117,6 +117,15 @@
   --shadow-2xl: var(--theme-shadow-2xl);
 
   --font-sans: var(--theme-font-sans);
+
+  /* D18, D40 (PR 7h-2): the room the person's density changes, named so p-card, py-row and space-y-section read it.
+     A card with less than the others in «Cómoda» (card-sm) never has more than them in «Compacta», nor the table's
+     head (row-head) more than its rows. */
+  --spacing-card: var(--density-card);
+  --spacing-card-sm: min(1.25rem, var(--density-card));
+  --spacing-row: var(--density-row);
+  --spacing-row-head: min(0.75rem, var(--density-row));
+  --spacing-section: var(--density-section);
 }
 
 @layer base {
@@ -131,6 +140,26 @@
     --z-app-header: 30;
     --z-toast: 70;
     --z-skip-link: 80;
+    /* D18, D40 (PR 7h-2): «Cómoda». Padding and gaps only: no control, text or color depends on them. */
+    --density-card: 1.5rem;
+    --density-row: 1rem;
+    --density-section: 1.5rem;
+  }
+
+  /* D18, D40 (PR 7h-2): the person's font size. The root's, in %, so everything in rem grows with it over the size
+     the browser has; the breakpoints do not move, because a media query's rem ignores the root's font size. */
+  :root[data-font-size="large"] {
+    font-size: 112.5%;
+  }
+  :root[data-font-size="extra_large"] {
+    font-size: 125%;
+  }
+
+  /* D18, D40 (PR 7h-2): the person's «Compacta». */
+  :root[data-density="compact"] {
+    --density-card: 1rem;
+    --density-row: 0.5rem;
+    --density-section: 1rem;
   }
 
   @media (prefers-reduced-motion: reduce) {

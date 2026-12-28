@@ -178,7 +178,7 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
   const readOnly = !canEdit || busy;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{ed.readOnly}</p>}
 
       {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). */}

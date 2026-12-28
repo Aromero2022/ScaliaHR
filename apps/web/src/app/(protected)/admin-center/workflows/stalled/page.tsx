@@ -34,7 +34,7 @@ export default async function StalledRequestsPage() {
   const list = limited ? { data: null, error: limited } : await loadStalledRequests(timeZone);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <Link href="/admin-center/workflows" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
         {t.back}

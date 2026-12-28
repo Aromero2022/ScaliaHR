@@ -49,9 +49,9 @@ export default async function RateLimitsPage() {
   });
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-section">
       <ToolPageHeader tool={tool} />
-      <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-card">
         {limitsError ? <LoadError message={limitsError} /> : <RateLimitSettings settings={rateLimits} />}
       </div>
     </div>

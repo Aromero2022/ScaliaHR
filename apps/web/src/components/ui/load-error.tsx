@@ -3,7 +3,7 @@
 // and the request id, never the database's error.
 export function LoadError({ message }: { message: string }) {
   return (
-    <div role="alert" className="rounded-xl border border-danger-line bg-danger-subtle p-6 text-center">
+    <div role="alert" className="rounded-xl border border-danger-line bg-danger-subtle p-card text-center">
       <p className="text-sm text-danger-fg">{message}</p>
     </div>
   );
@@ -12,7 +12,7 @@ export function LoadError({ message }: { message: string }) {
 /** D45: the whole page, when its main query fails (the record of a detail page, the own profile). */
 export function PageLoadError({ title, message }: { title: string; message: string }) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <h1 data-glass-strip className="text-2xl font-bold text-fg">{title}</h1>
       <LoadError message={message} />
     </div>

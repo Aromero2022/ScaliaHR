@@ -52,9 +52,9 @@ export default async function AuditLogPage() {
   const auditEntries = (auditRes.data ?? []) as AuditRow[];
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-section">
       <ToolPageHeader tool={tool} />
-      <section aria-labelledby="audit-heading" data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section aria-labelledby="audit-heading" data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 id="audit-heading" className="mb-4 text-lg font-semibold text-fg">
           {t.auditHeading}
         </h2>

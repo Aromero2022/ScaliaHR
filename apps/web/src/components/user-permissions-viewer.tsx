@@ -21,7 +21,7 @@ const COLUMNS: Column<UserPermissionRow>[] = [
   {
     key: "permission",
     header: t.columns.permission,
-    className: "px-6 py-4 text-fg",
+    className: "px-card py-row text-fg",
     cell: (r) => (
       <>
         {permissionLabel({ key: r.permissionKey, action: r.action })}
@@ -77,8 +77,8 @@ export default function UserPermissionsViewer() {
   }
 
   return (
-    <div className="space-y-6">
-      <form ref={formRef} onSubmit={submit} data-glass-card className="rounded-xl border border-line bg-surface px-4 py-5 md:px-6" aria-busy={loading || undefined}>
+    <div className="space-y-section">
+      <form ref={formRef} onSubmit={submit} data-glass-card className="rounded-xl border border-line bg-surface px-4 py-card-sm md:px-card" aria-busy={loading || undefined}>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-64">
             <span className="text-sm font-medium text-fg">{t.person}</span>
@@ -97,7 +97,7 @@ export default function UserPermissionsViewer() {
 
       {result && (
         <section aria-labelledby="user-permissions-results" data-glass-card className="rounded-xl border border-line bg-surface">
-          <div className="border-b border-line px-6 py-4">
+          <div className="border-b border-line px-card py-4">
             <h2 id="user-permissions-results" ref={resultsRef} tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">
               {t.resultsHeading(result.name)}
             </h2>

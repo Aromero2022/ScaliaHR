@@ -134,7 +134,7 @@ export default async function EmployeesPage({
   const showingTo = Math.min(from + PAGE_SIZE, total);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
@@ -171,7 +171,7 @@ export default async function EmployeesPage({
         />
 
         {total > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 md:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 md:px-card">
             <p className="text-xs text-fg-subtle">
               {t.showing(showingFrom, showingTo, total)}
             </p>

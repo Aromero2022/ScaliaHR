@@ -209,10 +209,13 @@ describe("Tailwind contract in globals.css (D40)", () => {
     expect(new Set([...css.matchAll(/\[data-transparency[^\]]*\]/g)].map((m) => m[0]))).toEqual(new Set(['[data-transparency="reduce"]']));
   });
 
-  it("no rule of a person's preference defines a color: they come from the theme's tokens alone (D41, PR 7h-1)", () => {
+  it("no rule of a person's preference defines a color: they come from the theme's tokens alone (D41, PR 7h-1, 7h-2)", () => {
     const css = globals.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rules = [...css.matchAll(/([^{};]*\[data-(?:motion|transparency)="reduce"\][^{};]*)\{([^{}]*)\}/g)].filter((m) => !m[1].includes(":where("));
+    const rules = [...css.matchAll(/([^{};]*\[data-(?:motion|transparency|font-size|density)[^\]]*\][^{};]*)\{([^{}]*)\}/g)].filter((m) => !m[1].includes(":where("));
     expect(rules.map((m) => m[1].trim())).toEqual([
+      ':root[data-font-size="large"]',
+      ':root[data-font-size="extra_large"]',
+      ':root[data-density="compact"]',
       ':root[data-motion="reduce"]',
       ':root[data-motion="reduce"] .skeleton-block',
       ':root[data-preset="glass"][data-transparency="reduce"]',
@@ -221,7 +224,7 @@ describe("Tailwind contract in globals.css (D40)", () => {
     for (const [, selector, body] of rules) {
       expect(body, selector).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch|oklab|color-mix)a?\(|--theme-[a-z0-9-]+\s*:|--color-/i);
       for (const property of body.split(";").map((d) => d.slice(0, d.indexOf(":")).trim()).filter(Boolean)) {
-        expect(property, selector).toMatch(/^(--motion-(fast|base|slow)|background-image|animation|--glass-(display|canvas|surface|strip|filter))$/);
+        expect(property, selector).toMatch(/^(--motion-(fast|base|slow)|background-image|animation|--glass-(display|canvas|surface|strip|filter)|font-size|--density-(card|row|section))$/);
       }
     }
   });

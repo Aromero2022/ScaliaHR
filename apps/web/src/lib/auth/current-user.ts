@@ -43,7 +43,8 @@ const getSessionPerson = cache(async (): Promise<SessionPerson | null> => {
       prisma.$executeRaw`SELECT set_config('request.jwt.claims', ${claims}, true)`,
       prisma.$queryRaw<SessionPersonRow[]>`
         SELECT u.id::text, u.tenant_id::text, u.position_id::text,
-               p.theme_mode AS theme, p.contrast_mode AS contrast, p.motion_mode AS motion, p.transparency_mode AS transparency
+               p.theme_mode AS theme, p.contrast_mode AS contrast, p.motion_mode AS motion, p.transparency_mode AS transparency,
+               p.font_size AS "fontSize", p.density
         FROM public.users u
         LEFT JOIN public.user_display_preferences p ON p.tenant_id = u.tenant_id AND p.user_id = u.id
         WHERE u.auth_uid = ${session.userId}::uuid`,

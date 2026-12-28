@@ -137,7 +137,7 @@ export default function SkillsHubDashboard({
 
   return (
     <CategoryLabels.Provider value={categoryLabels}>
-    <div className="space-y-6">
+    <div className="space-y-section">
       {/* Stats: each one only when the data it counts was read (D45). */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-4">
         {!errors.radar && (
@@ -153,7 +153,7 @@ export default function SkillsHubDashboard({
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 rounded-lg bg-surface-muted p-1">
+      <div className="flex flex-wrap gap-1 rounded-lg bg-surface-muted p-1">
         {tabs.map((tab) => (
           <button
             key={tab.key}
@@ -254,7 +254,7 @@ function SkillRadar({
   return (
     <div className="space-y-4">
       {/* Visual radar bars */}
-      <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-fg-muted">
           {t.profileVsRole}
         </h2>
@@ -334,7 +334,7 @@ function SkillRadar({
 
       {/* Skills not required by role but self-assessed */}
       {unmatched.length > 0 && (
-        <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
+        <div data-glass-card className="rounded-xl border border-line bg-surface p-card">
           <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-fg-muted">
             {t.additional}
           </h2>

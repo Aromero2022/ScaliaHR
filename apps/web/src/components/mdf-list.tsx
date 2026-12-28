@@ -86,7 +86,7 @@ export default function MdfList({ object, records, inUseIds, canEdit, options, t
     {
       key: "name",
       header: l.columns.name,
-      className: "px-6 py-4 font-medium text-fg",
+      className: "px-card py-row font-medium text-fg",
       cell: (r) => (
         <Link
           href={recordHref(object, r.id)}
@@ -103,7 +103,7 @@ export default function MdfList({ object, records, inUseIds, canEdit, options, t
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex w-full flex-wrap gap-4 md:w-auto">
           <div className="w-full max-w-xs">

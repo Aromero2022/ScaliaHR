@@ -56,7 +56,7 @@ export function UserAccountsList({ accounts, canEdit }: UserAccountsListProps) {
   }
 
   const columns: Column<LockedAccountView>[] = [
-    { key: "name", header: t.name, cell: (a) => a.name, className: "px-6 py-4 font-medium text-fg" },
+    { key: "name", header: t.name, cell: (a) => a.name, className: "px-card py-row font-medium text-fg" },
     { key: "employeeId", header: t.employeeId, cell: (a) => a.employeeId ?? t.noNumber },
     { key: "lockedUntil", header: t.lockedUntil, cell: (a) => a.lockedUntil },
   ];
@@ -65,7 +65,7 @@ export function UserAccountsList({ accounts, canEdit }: UserAccountsListProps) {
       key: "actions",
       header: t.actions,
       action: true,
-      className: "px-6 py-4 text-right",
+      className: "px-card py-row text-right",
       cell: (a) => (
         <Button
           ref={(node) => {
@@ -87,8 +87,8 @@ export function UserAccountsList({ accounts, canEdit }: UserAccountsListProps) {
   }
 
   return (
-    <section aria-labelledby={headingId} data-glass-card className="space-y-4 rounded-xl border border-line bg-surface py-6">
-      <div className="space-y-2 px-6">
+    <section aria-labelledby={headingId} data-glass-card className="space-y-4 rounded-xl border border-line bg-surface py-card">
+      <div className="space-y-2 px-card">
         <h2 id={headingId} className="text-base font-semibold text-fg">
           {t.heading}
         </h2>
@@ -96,7 +96,7 @@ export function UserAccountsList({ accounts, canEdit }: UserAccountsListProps) {
       </div>
       <Table caption={t.heading} columns={columns} rows={accounts} rowKey={(a) => a.userId} empty={t.empty} />
       {failed && (
-        <p id={errorId} role="alert" className="px-6 text-sm text-danger-fg">
+        <p id={errorId} role="alert" className="px-card text-sm text-danger-fg">
           {failed.error}
         </p>
       )}

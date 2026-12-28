@@ -43,7 +43,7 @@ export function EmployeesTable({ rows, empty }: { rows: EmployeeListRow[]; empty
         {
           key: "employee",
           header: t.columns.employee,
-          className: "px-6 py-4",
+          className: "px-card py-row",
           cell: (emp) => (
             <div className="flex items-center gap-3">
               <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-xs font-semibold text-accent-fg">
@@ -65,15 +65,15 @@ export function EmployeesTable({ rows, empty }: { rows: EmployeeListRow[]; empty
         {
           key: "number",
           header: t.columns.employeeNumber,
-          className: "px-6 py-4 font-mono text-xs text-fg-muted",
+          className: "px-card py-row font-mono text-xs text-fg-muted",
           cell: (emp) => emp.employeeId ?? messages.common.empty,
         },
-        { key: "status", header: t.columns.status, className: "px-6 py-4", cell: (emp) => <Badge enumName="EmployeeStatus" value={emp.status} /> },
+        { key: "status", header: t.columns.status, className: "px-card py-row", cell: (emp) => <Badge enumName="EmployeeStatus" value={emp.status} /> },
         {
           key: "profile",
           header: t.columns.actions,
           action: true,
-          className: "px-6 py-4 text-right",
+          className: "px-card py-row text-right",
           cell: (emp) =>
             emp.canView ? (
               <Link href={`/employees/${emp.id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg transition hover:text-fg">

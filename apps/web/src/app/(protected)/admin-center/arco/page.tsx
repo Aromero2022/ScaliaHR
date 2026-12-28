@@ -58,7 +58,7 @@ export default async function ArcoPage({
   const rows = (requests ?? []).map((r) => arcoRow(r, timeZone, today));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <ToolPageHeader tool={tool} />
       <ArcoPanel requests={rows} />
       {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
