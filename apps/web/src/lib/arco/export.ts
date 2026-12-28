@@ -23,7 +23,7 @@ const Preferences = z.strictObject({
   notifications: z.array(z.strictObject({ event_type: code, channel: code, enabled: z.boolean() })),
   favorite_tools: z.array(z.strictObject({ tool_id: code, created_at: z.string(), deleted_at: z.string().nullable() })),
 });
-/** The other sections only have to be there; in the order of the database's jsonb, which is the file's. */
+/** The other sections only have to be there. The file keeps this order: the one jsonb gives them (shorter keys first). */
 const Exported = z.looseObject({
   user: z.looseObject({}),
   exported_at: z.string(),

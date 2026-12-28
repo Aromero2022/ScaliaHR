@@ -457,7 +457,7 @@ Desde D62 (Fase 11, PR 1) `/admin/arco` redirige aquí y las acciones piden AAL2
 |--------|---------|-------|
 | `createArcoRequest` | `arco.manage:view` | |
 | `processArcoRequest` | `arco.manage:view` | |
-| `exportUserData` | `arco.manage:view` | Recibe el id de la solicitud, que debe ser de acceso y estar abierta; la descarga queda en la bitácora (D10, 2026-12-28) |
+| `exportUserData` | `arco.manage:view` | Recibe el id de la solicitud, que debe ser de acceso y estar abierta; la descarga queda en la bitácora, no así una llamada directa a la Data API (D10, 2026-12-28) |
 
 ### Permisos RBP
 
