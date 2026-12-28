@@ -155,26 +155,35 @@ describe("the ARCO panel keeps its rows (D59, PR 7)", () => {
   });
 
   // An export closes nothing and changes no row: the request is still to be processed, here and in the other dialogs.
-  it("after an export the request can still be exported again, approved or rejected, without a reload", async () => {
+  it("after an export, or one that failed, the buttons are enabled again without a reload, and in the other dialogs too", async () => {
     // jsdom has neither of the two, and cannot follow a link to a file.
     Object.assign(URL, { createObjectURL: () => "blob:arco", revokeObjectURL: () => {} });
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     exportUserData.mockResolvedValue({ success: true, data: { json: "{}", hash: "a".repeat(64) } });
     await show([row(1), row(2)]);
     const open = (name: string) => act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(name))!.click());
-    const enabled = () => [t.detail.export, t.detail.approve, t.detail.reject].map((text) => buttonByText(text)?.disabled);
+    const disabled = () => [t.detail.export, t.detail.approve, t.detail.reject].map((text) => buttonByText(text)?.disabled);
     await open("Persona 1");
-    expect(enabled()).toEqual([false, false, false]);
+    expect(disabled()).toEqual([false, false, false]);
     await act(async () => buttonByText(t.detail.export)!.click());
     expect(download).toHaveBeenCalledOnce();
     expect(dialogs()[1].querySelector("[role='status']")?.textContent).toBe(t.exported("a".repeat(16)));
-    expect(enabled()).toEqual([false, false, false]);
+    expect(disabled()).toEqual([false, false, false]);
     // The dialog stays open: nothing is on its way to close it.
     await act(async () => vi.advanceTimersByTime(1200));
     expect(dialogs()[1].hasAttribute("open")).toBe(true);
+    // A second export that fails is said in place of the first one's message, and leaves the buttons on as well.
+    exportUserData.mockResolvedValue({ success: false, error: t.exportNeedsRequest });
+    await act(async () => buttonByText(t.detail.export)!.click());
+    expect(exportUserData).toHaveBeenCalledTimes(2);
+    expect(dialogs()[1].querySelector("[role='alert']")?.textContent).toBe(t.exportNeedsRequest);
+    expect(dialogs()[1].querySelector("[role='status']")).toBeNull();
+    expect(disabled()).toEqual([false, false, false]);
 
+    exportUserData.mockResolvedValue({ success: true, data: { json: "{}", hash: "b".repeat(64) } });
+    await act(async () => buttonByText(t.detail.export)!.click());
     await open("Persona 2");
-    expect(enabled()).toEqual([false, false, false]);
+    expect(disabled()).toEqual([false, false, false]);
     await act(async () => buttonByText(t.newRequest)!.click());
     expect((dialogs()[0].querySelector("button[type='submit']") as HTMLButtonElement).disabled).toBe(false);
   });

@@ -205,7 +205,7 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       // A refused file: chosen with the keyboard (Space opens the file dialog), nothing imported, the summary takes the focus.
       const input = csv.getByLabel("Archivo CSV");
       const choose = async (name: string, rows: string[]) => {
-        // Listening before the focus, not only before the key: the browser answers the focus once it intercepts the dialog.
+        // Listening before the focus, not only before the key: a slow browser could open the dialog before Playwright intercepts it.
         const [chooser] = await Promise.all([page.waitForEvent("filechooser"), input.focus().then(() => page.keyboard.press("Space"))]);
         await chooser.setFiles({ name, mimeType: "text/csv", buffer: Buffer.from([allText.split("\r\n")[0].slice(1), ...rows, ""].join("\r\n")) });
       };

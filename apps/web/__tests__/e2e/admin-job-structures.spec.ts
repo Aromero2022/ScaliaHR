@@ -257,7 +257,7 @@ test.describe.serial("Estructura de puestos en Gestionar datos (D66, PR 5d)", ()
 
       const input = csv.getByLabel("Archivo CSV");
       const choose = async (name: string, rows: string[]) => {
-        // Listening before the focus, not only before the key: the browser answers the focus once it intercepts the dialog.
+        // Listening before the focus, not only before the key: a slow browser could open the dialog before Playwright intercepts it.
         const [chooser] = await Promise.all([page.waitForEvent("filechooser"), input.focus().then(() => page.keyboard.press("Space"))]);
         await chooser.setFiles({ name, mimeType: "text/csv", buffer: Buffer.from([HEADER, ...rows, ""].join("\r\n")) });
       };
