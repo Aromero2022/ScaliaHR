@@ -75,6 +75,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   createArcoRequest.mockReset();
   processArcoRequest.mockReset();
+  exportUserData.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -82,6 +83,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -150,5 +152,50 @@ describe("the ARCO panel keeps its rows (D59, PR 7)", () => {
     await act(async () => buttonByText(t.detail.export)!.click());
     expect(exportUserData).toHaveBeenCalledExactlyOnceWith(row(1).id);
     expect(dialogs()[1].textContent).toContain(t.exportNeedsRequest);
+  });
+
+  // An export closes nothing and changes no row: the request is still to be processed, here and in the other dialogs.
+  it("after an export, or one that failed, the buttons are enabled again without a reload, and in the other dialogs too", async () => {
+    // jsdom has neither of the two, and cannot follow a link to a file.
+    Object.assign(URL, { createObjectURL: () => "blob:arco", revokeObjectURL: () => {} });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    exportUserData.mockResolvedValue({ success: true, data: { json: "{}", hash: "a".repeat(64) } });
+    await show([row(1), row(2)]);
+    const open = (name: string) => act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(name))!.click());
+    const disabled = () => [t.detail.export, t.detail.approve, t.detail.reject].map((text) => buttonByText(text)?.disabled);
+    await open("Persona 1");
+    expect(disabled()).toEqual([false, false, false]);
+    await act(async () => buttonByText(t.detail.export)!.click());
+    expect(download).toHaveBeenCalledOnce();
+    expect(dialogs()[1].querySelector("[role='status']")?.textContent).toBe(t.exported("a".repeat(16)));
+    expect(disabled()).toEqual([false, false, false]);
+    // The dialog stays open: nothing is on its way to close it.
+    await act(async () => vi.advanceTimersByTime(1200));
+    expect(dialogs()[1].hasAttribute("open")).toBe(true);
+    // A second export that fails is said in place of the first one's message, and leaves the buttons on as well.
+    exportUserData.mockResolvedValue({ success: false, error: t.exportNeedsRequest });
+    await act(async () => buttonByText(t.detail.export)!.click());
+    expect(exportUserData).toHaveBeenCalledTimes(2);
+    expect(dialogs()[1].querySelector("[role='alert']")?.textContent).toBe(t.exportNeedsRequest);
+    expect(dialogs()[1].querySelector("[role='status']")).toBeNull();
+    expect(disabled()).toEqual([false, false, false]);
+
+    exportUserData.mockResolvedValue({ success: true, data: { json: "{}", hash: "b".repeat(64) } });
+    await act(async () => buttonByText(t.detail.export)!.click());
+    await open("Persona 2");
+    expect(disabled()).toEqual([false, false, false]);
+    await act(async () => buttonByText(t.newRequest)!.click());
+    expect((dialogs()[0].querySelector("button[type='submit']") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("an approval that could not be read back keeps the buttons off until the dialog closes: it is not sent twice", async () => {
+    processArcoRequest.mockResolvedValue({ success: true, data: { id: row(1).id, row: null, viewError: t.viewStale } });
+    await show([row(1)]);
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Persona 1"))!.click());
+    await act(async () => buttonByText(t.detail.approve)!.click());
+    // The panel still has the request as pending, so its buttons are there.
+    for (const text of [t.detail.export, t.detail.approve, t.detail.reject]) expect(buttonByText(text)?.disabled, text).toBe(true);
+    await act(async () => vi.advanceTimersByTime(1200));
+    expect(dialogs()[1].hasAttribute("open")).toBe(false);
   });
 });

@@ -30,7 +30,8 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
   const [showCreate, setShowCreate] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<ArcoRow | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  // closing: the request is saved and its dialog is about to close; until then its buttons send nothing more. An export closes nothing.
+  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string; closing?: true } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const detailRef = useRef<HTMLDialogElement>(null);
   // The dialog closes 1.2 s after its message; a panel that is gone by then closes nothing.
@@ -58,7 +59,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
       if (result.success) {
         const { row, viewError } = result.data;
         if (row) setRequests((before) => [row, ...before.filter((r) => r.id !== row.id)]);
-        setFeedback({ ok: true, msg: t.created });
+        setFeedback({ ok: true, msg: t.created, closing: true });
         closeTimer.current = setTimeout(() => {
           setShowCreate(false);
           setFeedback(null);
@@ -91,6 +92,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
         setFeedback({
           ok: true,
           msg: action === "approve" ? t.processed : t.rejected,
+          closing: true,
         });
         closeTimer.current = setTimeout(() => {
           setSelectedRequest(null);
@@ -258,7 +260,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
 
             <button
               type="submit"
-              disabled={isPending || !!feedback?.ok}
+              disabled={isPending || !!feedback?.closing}
               className="min-h-11 w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending ? t.form.submitting : t.form.submit}
@@ -342,7 +344,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
                 {selectedRequest.requestType === "acceso" && (
                   <button
                     onClick={handleExport}
-                    disabled={isPending || !!feedback?.ok}
+                    disabled={isPending || !!feedback?.closing}
                     className="w-full rounded-lg border border-info-line bg-info-subtle px-4 py-2 text-sm font-medium text-info-fg transition hover:bg-surface-hover disabled:opacity-50"
                   >
                     {isPending ? t.detail.exporting : t.detail.export}
@@ -351,14 +353,14 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     onClick={() => handleProcess("approve")}
-                    disabled={isPending || !!feedback?.ok}
+                    disabled={isPending || !!feedback?.closing}
                     className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-on-success transition hover:bg-success-hover disabled:opacity-50"
                   >
                     {isPending ? t.detail.processing : t.detail.approve}
                   </button>
                   <button
                     onClick={() => handleProcess("reject")}
-                    disabled={isPending || !!feedback?.ok}
+                    disabled={isPending || !!feedback?.closing}
                     className="rounded-lg bg-danger px-4 py-2 text-sm font-medium text-on-danger transition hover:bg-danger-hover disabled:opacity-50"
                   >
                     {isPending ? t.detail.processing : t.detail.reject}
