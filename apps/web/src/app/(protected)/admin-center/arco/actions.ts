@@ -5,12 +5,13 @@ import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
 import { writeAuditLog } from "@/lib/audit/log";
 import { can } from "@/lib/authz/can";
-import { createHash } from "crypto";
 import { safeError } from "@/lib/errors/safe-error";
 import { limitWrite } from "@/lib/rate-limit";
 import { currentUserOrError } from "@/lib/auth/current-user";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { messages } from "@/lib/i18n/es-MX";
+import { requestContext } from "@/lib/log/request-context";
+import { arcoExportFile } from "@/lib/arco/export";
 import { ARCO_COLUMNS, arcoRow, type ArcoRow } from "@/lib/arco/rows";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
@@ -41,6 +42,18 @@ async function savedRow(ctx: { supabase: Awaited<ReturnType<typeof createClient>
     return { row: arcoRow(data, timeZone), viewError: null };
   } catch (error) {
     return { row: null, viewError: await safeError("arco.saved_row", error, stale) };
+  }
+}
+
+/** The person's file (D10), or the message to return: a failed read, or one without all its sections, gives no file. */
+async function exportFile(ctx: { supabase: Awaited<ReturnType<typeof createClient>>; tenantId: string }, subjectId: string, scope: string) {
+  const { data, error } = await ctx.supabase.rpc("export_user_data", { p_user_id: subjectId });
+  if (error) return safeError(scope, error);
+  try {
+    const { timeZone } = await getTenantTimeZone(ctx.tenantId);
+    return arcoExportFile(data, timeZone);
+  } catch (cause) {
+    return safeError(scope, cause);
   }
 }
 
@@ -183,15 +196,9 @@ export async function processArcoRequest(
   let exportHash: string | undefined;
 
   if (request.request_type === "acceso") {
-    const { data: exportData, error: exportErr } = await ctx.supabase.rpc(
-      "export_user_data",
-      { p_user_id: request.subject_id }
-    );
-
-    if (exportErr) return { success: false, error: await safeError("arco.processArcoRequest", exportErr) };
-
-    const jsonStr = JSON.stringify(exportData, null, 2);
-    exportHash = createHash("sha256").update(jsonStr).digest("hex");
+    const file = await exportFile(ctx, request.subject_id, "arco.processArcoRequest");
+    if (typeof file === "string") return { success: false, error: file };
+    exportHash = file.hash;
 
     await writeAuditLog({
       tenantId: ctx.tenantId,
@@ -249,12 +256,12 @@ export async function processArcoRequest(
 // ─── Export user data (download JSON) ─────────────────────────
 
 export async function exportUserData(
-  subjectId: string
+  requestId: string
 ): Promise<ActionResult<{ json: string; hash: string }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
 
-  const valid = idSchema.safeParse(subjectId);
+  const valid = idSchema.safeParse(requestId);
   if (!valid.success) return { success: false, error: "ID inválido" };
 
   const ctx = await getActorContext();
@@ -263,14 +270,32 @@ export async function exportUserData(
   const { allowed } = await can(ctx.actorId, "arco.manage", "view");
   if (!allowed) return { success: false, error: "Sin permiso para gestionar ARCO" };
 
-  const { data, error } = await ctx.supabase.rpc("export_user_data", {
-    p_user_id: subjectId,
+  // D10: only from an open «acceso» request, and only about its own person; export_user_data() asks for one too.
+  const { data: request, error: requestError } = await ctx.supabase
+    .from("arco_requests")
+    .select("id, subject_id, request_type, status")
+    .eq("id", valid.data)
+    .maybeSingle();
+
+  if (requestError) return { success: false, error: await safeError("arco.export_read", requestError) };
+  if (!request) return { success: false, error: "Solicitud no encontrada" };
+  if (request.request_type !== "acceso" || (request.status !== "pending" && request.status !== "in_progress")) {
+    return { success: false, error: messages.arco.exportNeedsRequest };
+  }
+
+  const file = await exportFile(ctx, request.subject_id, "arco.exportUserData");
+  if (typeof file === "string") return { success: false, error: file };
+
+  // Who, about whom, from which request and which file; never what the file says. Without its entry there is no download.
+  const logged = await writeAuditLog({
+    tenantId: ctx.tenantId,
+    actorId: ctx.actorId,
+    action: "arco.data_exported",
+    entity: "users",
+    entityId: request.subject_id,
+    diff: { exportHash: file.hash, requestId: request.id, httpRequestId: (await requestContext()).requestId },
   });
+  if (!logged) return { success: false, error: await safeError("arco.export_not_logged", new Error("the download was not recorded")) };
 
-  if (error) return { success: false, error: await safeError("arco.exportUserData", error) };
-
-  const jsonStr = JSON.stringify(data, null, 2);
-  const hash = createHash("sha256").update(jsonStr).digest("hex");
-
-  return { success: true, data: { json: jsonStr, hash } };
+  return { success: true, data: file };
 }

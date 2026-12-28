@@ -441,7 +441,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `arco_requests` | ENABLE+FORCE | SELECT (own como subject + `arco.manage`, D47), INSERT (admin-only), UPDATE (admin-only); sin DELETE | Funciones: `anonymize_user()`, `export_user_data()`, `scrub_personal_data()` |
+| `arco_requests` | ENABLE+FORCE | SELECT (own como subject + `arco.manage`, D47), INSERT (admin-only), UPDATE (admin-only); sin DELETE | Funciones: `anonymize_user()`, `export_user_data()`, `scrub_personal_data()` — desde el 2026-12-28 (D10), `export_user_data()` pide una solicitud de acceso abierta para exportar a otra persona, y el disparador `users_personal_preferences_anonymize`, sobre `users`, borra las preferencias, los avisos y los favoritos de quien se anonimiza |
 
 ### Rutas
 
@@ -457,7 +457,7 @@ Desde D62 (Fase 11, PR 1) `/admin/arco` redirige aquí y las acciones piden AAL2
 |--------|---------|-------|
 | `createArcoRequest` | `arco.manage:view` | |
 | `processArcoRequest` | `arco.manage:view` | |
-| `exportUserData` | `arco.manage:view` | |
+| `exportUserData` | `arco.manage:view` | Recibe el id de la solicitud, que debe ser de acceso y estar abierta; la descarga queda en la bitácora, no así una llamada directa a la Data API (D10, 2026-12-28) |
 
 ### Permisos RBP
 
@@ -475,6 +475,8 @@ Desde D62 (Fase 11, PR 1) `/admin/arco` redirige aquí y las acciones piden AAL2
 | ARCO actions authz | Unit | `__tests__/arco-actions-authz.test.ts` |
 | ARCO anonymization | Unit | `__tests__/arco-anonymization.test.ts` |
 | Anonymize user (DB) | Integration | `__tests__/integration/anonymize-user.test.ts` |
+| Archivo de exportación y sus errores | Unit | `__tests__/arco-export.test.ts` |
+| Preferencias en la exportación y al anonimizar (DB) | Integration | `__tests__/integration/arco-preferences.test.ts` |
 
 ---
 

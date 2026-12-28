@@ -14,10 +14,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const createArcoRequest = vi.fn();
 const processArcoRequest = vi.fn();
+const exportUserData = vi.fn();
 vi.mock("@/app/(protected)/admin-center/arco/actions", () => ({
   createArcoRequest: (...a: unknown[]) => createArcoRequest(...a),
   processArcoRequest: (...a: unknown[]) => processArcoRequest(...a),
-  exportUserData: vi.fn(),
+  exportUserData: (...a: unknown[]) => exportUserData(...a),
 }));
 vi.mock("@/components/person-search", () => ({
   default: ({ name }: { name: string }) => createElement("input", { name, defaultValue: "e0000000-0000-0000-0000-000000000011" }),
@@ -139,5 +140,15 @@ describe("the ARCO panel keeps its rows (D59, PR 7)", () => {
     await show([row(1), row(9)]);
     expect(alertText()).toBe("");
     expect(stat(t.stats.total)).toBe("2");
+  });
+
+  // D10: the audit entry names the request the file came from, and a person may have two open ones.
+  it("exports from the open request, not from the person, and says when there is no file", async () => {
+    exportUserData.mockResolvedValue({ success: false, error: t.exportNeedsRequest });
+    await show([row(1)]);
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Persona 1"))!.click());
+    await act(async () => buttonByText(t.detail.export)!.click());
+    expect(exportUserData).toHaveBeenCalledExactlyOnceWith(row(1).id);
+    expect(dialogs()[1].textContent).toContain(t.exportNeedsRequest);
   });
 });

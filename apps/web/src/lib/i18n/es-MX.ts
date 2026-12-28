@@ -1563,6 +1563,10 @@ export const messages = {
     processedNote: "Procesada",
     rejectedNote: "Rechazada por administrador",
     exported: (hash: string) => `Exportado. SHA-256: ${hash}…`,
+    // D10: someone's data are exported only from their own open «acceso» request.
+    exportNeedsRequest: "Solo se exporta desde una solicitud de acceso abierta, y esta no lo está. Recarga la página para ver cómo quedó.",
+    // D10: the texts of the delivered file that no screen has.
+    exportFile: { notChosen: "Sin elegir" },
     stats: { total: "Total", pending: "Pendientes", completed: "Completadas", rejected: "Rechazadas" },
     newRequest: "Nueva Solicitud ARCO",
     pendingHeading: "Solicitudes Pendientes",

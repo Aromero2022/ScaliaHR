@@ -432,6 +432,47 @@ irreversible suppression step** of an ARCO cancellation, not its first step.
   person's values appears as a whole word. The person's live step
   assignments are released.
 
+**Update (2026-12-28, Phase 11, ARCO of the preferences; the user's decisions of
+2026-12-27 are in ROADMAP).** What each person keeps for themself: how they see
+the app (`user_display_preferences`, D18), the notices they turned on or off
+(`notification_preferences`, D59) and their favorite tools
+(`admin_tool_favorites`, D62). Migration
+`20270115000100_d10_arco_personal_preferences.sql`.
+
+- **Suppression deletes the three.** The trigger
+  `users_personal_preferences_anonymize` does it when `users.is_anonymized` goes
+  from false to true and on no other update, so `anonymize_user` and any later
+  way of anonymizing are covered. It is the dated exception to «rows are never
+  deleted» in those tables; it runs only inside the database, as their owner,
+  and no app role has DELETE. The migration also deletes the rows of whoever was
+  already anonymized.
+- **The export carries them.** `export_user_data` gains the key `preferences`
+  with stored codes, column by column (the unsubscribe link's version is not
+  exported), and the app writes «preferencias» with the texts of the screens
+  (`lib/arco/export.ts`). Only what the person chose: a notice that follows the
+  company is not there, a value of «Apariencia» equal to the default is not
+  either, and where they chose nothing the file says «Sin elegir». A favorite
+  that was unmarked goes with both dates. A code without a name goes as it is; a
+  missing section is an error, and no file.
+- **Someone else's data need an open request.** To export another person, an
+  administrator needs an `acceso` request about them, pending or in progress, in
+  the same company. The function asks for it, so the Data API does too, and the
+  action asks before calling it. Each person still reads their own through the
+  function without one; no screen offers it yet (Phase 20).
+- **The download is recorded** (`arco.data_exported`, with `write_audit_log`):
+  who, about whom, the ARCO request's id, the file's SHA-256 and the HTTP
+  request's id, never what the file says. If the entry cannot be written there
+  is no download. The entry has the IP and the browser, as every other one.
+  Approving the request still leaves its own `arco.data_exported`, from before
+  this change: without the HTTP request's id, it is not a delivered file. An
+  administrator's direct call to the Data API needs the open request too, but
+  leaves no entry: the function only reads (Phase 20).
+- `service_role` and `prisma_app` lose their grants on `export_user_data`.
+  `prisma_app` is a member of `authenticated`, so it still reaches it that way,
+  under the same checks.
+- The migration goes before the code: the app of before exports with it, with
+  the codes in the file; the new app without it gives an error and no file.
+
 **Pendiente — Fase 20 (DRTM):** bloqueo previo a la supresión según la LFPDPPP 2025 y
 plazos de conservación de LFT art. 804, LSS art. 15 y CFF. Validar plazos con
 asesoría jurídica antes de operar con clientes reales. Mientras tanto, la
@@ -2063,7 +2104,8 @@ come in PR 7h-2.
   version's) leaves the pages as always, and «Apariencia» shows its own error
   with the request id and no form.
 - They are not in the ARCO export yet: an own PR after 7h-2 adds them, with the
-  notices' choices and the favorite tools (the user's answer 8).
+  notices' choices and the favorite tools (the user's answer 8). Done on
+  2026-12-28: see the note at the end of D18.
 
 **Update (2026-12-28, Phase 11 PR 7h-2): text size and density.** The second
 half of «User preferences», on the same screen, in the same row and through the
@@ -2095,6 +2137,12 @@ same chain as the four choices of PR 7h-1.
   columns as they are. The new one needs the columns, so the migration is
   applied first, as in PR 7h-1.
 - «Restablecer» sends the six defaults.
+
+**Note (2026-12-28, Phase 11, ARCO of the preferences).** The row of
+`user_display_preferences` goes in the ARCO export, only with what is not the
+default, and it is **deleted when the person is anonymized**: the dated exception
+to «nothing is deleted», by a trigger inside the database (the user's decision of
+2026-12-27). No app role has DELETE. See D10.
 
 ## D19 — Sistema de diseño responsive
 
@@ -10871,6 +10919,14 @@ changes:
 None was made; they are left for the user's decision in the closing PR.
 Android works without changes through `adb reverse`. See RUNBOOK §12.
 
+**Note (2026-12-28, Phase 11, ARCO of the preferences).** A person's own rows of
+`notification_preferences` go in the ARCO export when they turned a notice on or
+off, and are **deleted when the person is anonymized**: the dated exception to
+«rows are never deleted», by a trigger inside the database (the user's decision of
+2026-12-27). The company's defaults stay, and an old unsubscribe link does not
+bring a row back: `notification_unsubscribe` refuses an anonymized person. No app
+role has DELETE. See D10.
+
 ---
 
 ## D60 — The Web Process Under Sustained Load: an Abort Reason's Unformatted Stack Retained Every Request
@@ -11593,6 +11649,13 @@ tool's page answers with Next's not-found page and without the tool. Because
 `admin-center/loading.tsx` streams first, that answer is a 200 with the
 not-found content, not a 404; the e2e checks the content. The app has no
 not-found page of its own.
+
+**Note (2026-12-28, Phase 11, ARCO of the preferences).** A person's rows of
+`admin_tool_favorites`, the unmarked ones included, go in the ARCO export, and are
+**deleted when the person is anonymized**: the dated exception to unmarking as a
+soft delete, by a trigger inside the database (the user's decision of 2026-12-27).
+No app role has DELETE. See D10.
+
 ## D63 — RBP in the Admin Center: Roles, Grants, Permission Groups and «Ver permisos de usuario» (SuccessFactors Style)
 
 **Status: accepted (2026-12-05).** (Rewritten on 2026-12-05: it read
