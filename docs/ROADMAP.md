@@ -546,6 +546,7 @@ Desglose decidido por el usuario el 2026-12-04:
     - Mergeado (2026-12-28): [#189](https://github.com/Aromero2022/ScaliaHR/pull/189) está en `main` (`d9917ce`), con el CI de `main` en verde en el intento 1, DB Dev Sync en verde con el sync omitido (sin migración que aplicar) y DB Drift Check en verde (173 migraciones).
   - **7i — Íconos Lucide.** Va al final del PR 7, después del 7h (propuesta del 2026-12-17).
     - Agregado al alcance el 2026-12-25 (aprobado por el usuario): el recorrido de las 38 rutas protegidas se extiende a los 6 presets (Clean, Glass, Soft, Midnight, Editorial y Bento), en claro, oscuro y alto contraste, a 360, 768 y 1280 px.
+    - En curso (2026-12-28). Por decisión del usuario de ese día se divide en dos PRs, uno detrás del otro: 7i-1, los íconos (rama `fase11-pr7i1-iconos-lucide`); y 7i-2, el recorrido de las 38 rutas con axe. El 7i-2 no se abre hasta que el 7i-1 esté en `main`. Sus respuestas están en «Decisiones del usuario (2026-12-28, PR 7i)».
 - **PR 8 — Manage Home Page** (la sección «Home Page» de abajo).
   - Asignado el 2026-12-14 (decisión del usuario): «Tomar Acción para…» sobre una persona y su ficha directa desde ⌘K, con RBP (el permiso de cada resultado de `/api/colleagues`, D49), y el filtro de `/inbox?type=` en la consulta y no en memoria (#105). Si no cabe en un PR revisable, se divide en 8a y 8b.
   - Actualizado el 2026-12-21 (decisión del usuario): «Tomar acción» del Home Page ya está hecha en la Fase 10, PR 6b (#104), agrupada por tipo de solicitud, y su configuración por rol ya estaba en este PR 8 (la fila de la Fase 11 en la tabla de fases, y la sección «Home Page»: «qué tarjetas ve cada rol, incluida «Tomar acción»»). Se agrega el agrupado por módulo: los pendientes de workflows de cualquier módulo, en el Home Page; no en la ficha de la persona ni en ⌘K.
@@ -908,6 +909,23 @@ Respuestas a las 8 preguntas de la Etapa 1, antes de escribir código.
 6. Las demás secciones del archivo siguen sin traducir: pasa a la Fase 20.
 7. Los demás datos que faltan en la exportación pasan a la Fase 20.
 8. Cerrar el acceso de la persona anonimizada pasa a la Fase 20. Mientras tanto queda como Known Risk y D10 sigue rigiendo: no se anonimiza en empresas productivas hasta la Fase 20.
+
+#### Decisiones del usuario (2026-12-28, PR 7i)
+
+Respuestas a la Etapa 1 del 7i, antes de escribir código. La 5, la 6, la 7 y la 8 son del 7i-1; la 2, la 3 y la 4, del 7i-2.
+
+1. Dos PRs, uno detrás del otro: 7i-1 (íconos) y 7i-2 (recorrido con axe). El 7i-2 no se abre hasta que el 7i-1 esté en `main`.
+2. El recorrido completo corre en cada PR, con 9 shards y un límite de 35 minutos para todo el CI; si se pasa, se agregan shards. Sin job nocturno.
+3. El alto contraste se revisa en claro y en oscuro: 4 modos.
+4. «Muy grande» y «Compacta» con axe en las 38 rutas, solo en Clean claro. Con el punto 3, amplía la decisión 25 (a) del 2026-12-17.
+5. Los íconos no se recolorean por empresa más allá del color del tema.
+6. Íconos sin texto visible solo en los 11 controles de hoy, siempre con nombre accesible; todo control nuevo lleva texto.
+7. Los 25 caracteres usados como ícono pasan a Lucide. Siguen como texto `/`, `*`, `·`, `⌘K`, la flecha de los rangos de fechas y el `?` de los puestos vacantes.
+8. Organigrama usa `network`.
+
+Los 11 controles de solo ícono: contraer o expandir el menú, cerrar «Más», «Cerrar sesión» en el encabezado, «Cerrar sesión» al pie de la navegación, los enlaces de la navegación en el riel o con el menú contraído, el buscador (⌘K) bajo 640 px, la estrella de favoritos, cerrar un diálogo, cerrar un aviso, y los dos cierres de los diálogos de ARCO.
+
+Condiciones de la revisión externa: `lucide-react` con versión exacta y sin scripts de instalación; el JavaScript inicial medido con el build de producción antes y después, contra el presupuesto de 30 kB (D51); los trazos de Heroicons (MIT) que estaban sin registro, anotados en la Tabla de cumplimiento, con las licencias ISC y MIT de Lucide; y capturas de antes y después.
 
 ### Datos sensibles
 
