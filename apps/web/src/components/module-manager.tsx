@@ -99,7 +99,7 @@ export default function ModuleManager({ initialModules, loadError, canEdit, scre
   if (loadError) return <LoadError message={loadError} />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
       {stale && (
         <p role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
@@ -114,7 +114,7 @@ export default function ModuleManager({ initialModules, loadError, canEdit, scre
 
       <ul aria-label={p.listLabel} data-glass-card className="divide-y divide-line rounded-xl border border-line bg-surface">
         {modules.map((module) => (
-          <li key={module.module} id={rowId(module.module)} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-6">
+          <li key={module.module} id={rowId(module.module)} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-card md:py-row">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-semibold text-fg">{module.name}</h2>

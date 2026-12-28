@@ -324,7 +324,7 @@ describe("Table (D43)", () => {
 
   // Classes and roles only: jsdom applies no CSS, so the layout at each width is checked in the e2e (table.spec.ts).
   it("renders each row once, in one markup with the table and card classes and explicit table roles", async () => {
-    const withClass = [...columns.slice(0, 1), { key: "number", header: "Número", className: "px-6 py-4 text-right", cell: (r: { id: string; name: string }) => `E-${r.id}` }, ...columns.slice(1)];
+    const withClass = [...columns.slice(0, 1), { key: "number", header: "Número", className: "px-card py-row text-right", cell: (r: { id: string; name: string }) => `E-${r.id}` }, ...columns.slice(1)];
     await render(createElement(Table<{ id: string; name: string }>, { caption: "Empleados", columns: withClass, rows: [{ id: "1", name: "Ana" }, { id: "2", name: "Luis" }], rowKey: (r) => r.id, empty: "Nadie" }));
     // One markup for both layouts (D36, 2026-11-28): no native table or list markup, and each row's text once.
     expect(container.querySelector("table, ul, li, dl")).toBeNull();
@@ -357,7 +357,7 @@ describe("Table (D43)", () => {
     expect(label.getAttribute("aria-hidden")).toBeNull();
     expect(employee.textContent).toBe("EmpleadoAna");
     // A column's className is for the table layout; the card resets its padding and alignment.
-    expect(number.className.split(" ")).toEqual(expect.arrayContaining(["px-6", "py-4", "text-right", "max-md:p-0", "max-md:text-left"]));
+    expect(number.className.split(" ")).toEqual(expect.arrayContaining(["px-card", "py-row", "text-right", "max-md:p-0", "max-md:text-left"]));
     expect(action.querySelector("span:not(.sr-only)")).toBeNull();
     expect(action.className).toContain("max-md:empty:hidden");
     expect(action.querySelector("a")!.getAttribute("href")).toBe("/e/1");

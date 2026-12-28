@@ -42,7 +42,7 @@ export default async function ConfigureObjectPage({ params }: { params: Promise<
   const p = messages.mdfConfig;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip>
         <nav aria-label={messages.mdf.page.breadcrumb} className="flex flex-wrap items-center gap-2">
           <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">

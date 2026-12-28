@@ -225,13 +225,13 @@ export default function RoleEditor({
 
   return (
     <section aria-labelledby={`${problemsId}-heading`} data-glass-card className="rounded-xl border border-line bg-surface">
-      <div className="border-b border-line px-4 py-4 md:px-6">
+      <div className="border-b border-line px-4 py-4 md:px-card">
         <h2 id={`${problemsId}-heading`} ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">
           {role ? e.editTitle(role.name) : e.newTitle}
         </h2>
         {role?.isAdminRole && <p className="mt-1 text-sm text-warning-fg">{e.adminRoleReadOnly}</p>}
       </div>
-      <form onSubmit={save} className="space-y-6 px-4 py-5 md:px-6" aria-busy={saving || undefined}>
+      <form onSubmit={save} className="space-y-form-section px-4 py-card-sm md:px-card" aria-busy={saving || undefined}>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <InputField
             label={e.name}

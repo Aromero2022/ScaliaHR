@@ -12,7 +12,7 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function SkeletonPage() {
   return (
-    <div role="status" className="skeleton-region space-y-6">
+    <div role="status" className="skeleton-region space-y-section">
       <span className="sr-only">{messages.common.loading}</span>
       <Skeleton className="h-8 w-64 max-w-full" />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

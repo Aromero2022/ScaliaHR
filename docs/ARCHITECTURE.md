@@ -2065,6 +2065,37 @@ come in PR 7h-2.
 - They are not in the ARCO export yet: an own PR after 7h-2 adds them, with the
   notices' choices and the favorite tools (the user's answer 8).
 
+**Update (2026-12-28, Phase 11 PR 7h-2): text size and density.** The second
+half of «User preferences», on the same screen, in the same row and through the
+same chain as the four choices of PR 7h-1.
+
+- **Text size** (the user's answer 1): «Normal» 100 %, «Grande» 112.5 % and «Muy
+  grande» 125 %; the common 14 px text goes to 15.75 and 17.5 px. There is no
+  «Pequeña». Everything grows in proportion, the bar's logo with it: its box of
+  32 × 160 px is 2 × 10 rem, so 40 × 200 px with «Muy grande», and narrower
+  when the bar has no room for it.
+- **Density** (answer 2): «Cómoda», as the app was, and «Compacta»: the rows of
+  a table go from 16 to 8 px of padding, and cards and sections from 24 to 16.
+  Under 768 px the tables stay as they are.
+- **What the user's numbers do not name, and follows from them:** in «Compacta»
+  the sides of a cell go from 24 to 16 px, as the card around it; the table's
+  head from 12 to 8, never looser than its rows; the cards that already had less
+  (20 px) to 16; and the rows of the lists of roles, groups and modules change
+  as a table's, from 768 px. The groups of a page (32 px), the card
+  around the organization chart (32 px), empty messages, dialogs, the spacing of
+  a form (D19) and the screens without a session keep theirs.
+- **The card of a goal shows its whole title and description.** They were cut to
+  one and two lines, with no other place to read the rest, and at 360 px with
+  «Muy grande» a title was down to a few letters.
+- **Two columns of the same table**, `font_size` and `density`
+  (`20270114000100_d18_font_size_and_density.sql`): NOT NULL with a default,
+  each with its closed list, and the same grants by column for `prisma_app`
+  alone. The version of the app before this one works on the new schema while
+  the new one deploys: its rows take the defaults and its updates leave the two
+  columns as they are. The new one needs the columns, so the migration is
+  applied first, as in PR 7h-1.
+- «Restablecer» sends the six defaults.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5826,6 +5857,30 @@ ever wrote.
   already did. D41 is as it was.
 
 ---
+
+**Update (2026-12-28, Phase 11 PR 7h-2): the person's text size and density, as
+tokens.**
+
+- `<html>` carries `data-font-size="large"` or `"extra_large"`, and
+  `data-density="compact"`, from the server and only when chosen, like the
+  motion. No script and no change in the CSP.
+- **The text size is the root's `font-size`, in %**, over the size the browser
+  has. Every size of the app is in rem, so it all grows together, paddings and
+  44 px controls too. The breakpoints do not move: the rem of a media query
+  ignores the root's size. No text has a size in px (the two that did, 10 px,
+  are now 0.625 rem), and a test keeps it so.
+- **The density is three variables**, `--density-card`, `--density-row` and
+  `--density-section`, that Tailwind reads as `p-card`, `py-row`,
+  `space-y-section` and the like. `card-sm` (20 px) and `row-head` (12 px) take
+  the smaller of theirs and the density's. They are read by paddings and gaps
+  only, never by a control, a color, a border or a text, and no preset sets them
+  (D41). `--spacing` does not change, because the 44 px of a control are 11 of
+  its steps.
+- A card, a table's cell or a section with a fixed 24 px would not follow the
+  person: `static/font-size-density.test.ts` lists, by file and with the reason,
+  the classes of 24 px left in the app's screens and components, and fails with
+  any other. A control whose own padding follows the density keeps its 44 px
+  with `min-h-11`, and the same test asks for it.
 
 ## D41 — Responsive Layout and Navigation
 

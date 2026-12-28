@@ -20,7 +20,7 @@ vi.mock("@/lib/theme/page-theme", () => ({ getPageTheme }));
 
 import RootLayout from "@/app/layout";
 import { CONTRAST_MODES, THEME_MODES } from "@/lib/theme/tokens";
-import { DEFAULT_DISPLAY_PREFERENCES, displayAttributes, REDUCE_MODES } from "@/lib/preferences/display";
+import { DEFAULT_DISPLAY_PREFERENCES, DENSITIES, displayAttributes, FONT_SIZES, REDUCE_MODES } from "@/lib/preferences/display";
 
 const SRC = path.resolve(__dirname, "../../src");
 
@@ -45,16 +45,31 @@ describe("<html> as the server sends it (D18, D40)", () => {
       for (const contrast of CONTRAST_MODES) {
         for (const motion of REDUCE_MODES) {
           for (const transparency of REDUCE_MODES) {
-            expect(await htmlAttributes({ theme, contrast, motion, transparency })).toEqual({
-              ...PRESET,
-              "data-theme": theme,
-              "data-contrast": contrast,
-              ...(motion === "reduce" ? { "data-motion": "reduce" } : {}),
-              ...(transparency === "reduce" ? { "data-transparency": "reduce" } : {}),
-            });
+            for (const fontSize of FONT_SIZES) {
+              for (const density of DENSITIES) {
+                expect(await htmlAttributes({ theme, contrast, motion, transparency, fontSize, density })).toEqual({
+                  ...PRESET,
+                  "data-theme": theme,
+                  "data-contrast": contrast,
+                  ...(motion === "reduce" ? { "data-motion": "reduce" } : {}),
+                  ...(transparency === "reduce" ? { "data-transparency": "reduce" } : {}),
+                  // PR 7h-2: named only when they are not today's 100 % and paddings.
+                  ...(fontSize === "normal" ? {} : { "data-font-size": fontSize }),
+                  ...(density === "comfortable" ? {} : { "data-density": density }),
+                });
+              }
+            }
           }
         }
       }
+    }
+  });
+
+  it("leaves no preference out: each one, chosen alone, changes <html>", () => {
+    const other: DisplayPreferences = { theme: "dark", contrast: "more", motion: "reduce", transparency: "reduce", fontSize: "large", density: "compact" };
+    const defaults = displayAttributes(DEFAULT_DISPLAY_PREFERENCES);
+    for (const key of Object.keys(DEFAULT_DISPLAY_PREFERENCES)) {
+      expect(displayAttributes({ ...DEFAULT_DISPLAY_PREFERENCES, [key]: other[key as keyof DisplayPreferences] }), key).not.toEqual(defaults);
     }
   });
 
@@ -67,6 +82,9 @@ describe("<html> as the server sends it (D18, D40)", () => {
   it("offers no value that turns off what the device asks for", () => {
     expect(REDUCE_MODES).toEqual(["system", "reduce"]);
     expect(CONTRAST_MODES).toEqual(["auto", "more"]);
+    // The user's answers of 2026-12-27: no «Pequeña», and two densities.
+    expect(FONT_SIZES).toEqual(["normal", "large", "extra_large"]);
+    expect(DENSITIES).toEqual(["comfortable", "compact"]);
     expect(displayAttributes(DEFAULT_DISPLAY_PREFERENCES)).toEqual({ "data-theme": "system", "data-contrast": "auto" });
   });
 });

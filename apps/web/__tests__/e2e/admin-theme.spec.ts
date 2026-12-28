@@ -132,7 +132,7 @@ import {
 } from "./support/glass-image";
 import { glassPhoto } from "./support/glass-photo";
 import { withDb } from "./support/local-stack";
-import { HEIGHTS, THEMES, WIDTHS, captureFullPage, openProtected, setTheme, watchPage } from "./support/pages";
+import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
 import { CLEAN_VARIANTS, FOCUS_WINDOWS, collectStops, shellStops, sweep } from "./support/focus-ring";
 import { DEMO_TENANT, untilBothShow } from "./support/tenant-zone";
 import { textContrast } from "./support/text-contrast";
@@ -306,6 +306,30 @@ async function expectBarLogos(page: Page, preset: ThemePreset, company: string, 
     expect(box && box.height <= 32 && box.width <= 160, `${mode.name}: ${JSON.stringify(box)}`).toBe(true);
   }
   await setMode(page, preset, MODES[0]);
+}
+
+/**
+ * PR 7h-2: at 360 px and with the person's «Muy grande» (125 %), a logo as wide as the bar lets it be gives way to the
+ * bar's buttons instead of pushing the page sideways, and keeps showing.
+ */
+async function expectWideLogoFits(page: Page, company: string) {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: HEIGHTS[360] });
+  const logo = page.locator("[data-app-header]").getByRole("img", { name: company, exact: true });
+  await page.evaluate(() => {
+    document.documentElement.dataset.fontSize = "extra_large";
+    for (const img of document.querySelectorAll<HTMLImageElement>("[data-app-header] img")) img.style.width = "10rem";
+  });
+  const layout = await layoutProblems(page);
+  expect(layout.horizontalScroll, "a 10rem logo at 360 px with 125 %").toBe(0);
+  expect(layout.unreachable).toEqual([]);
+  expect((await logo.boundingBox())!.width, "the logo gives way, and not all of it").toBeGreaterThan(150);
+  expect((await logo.boundingBox())!.width).toBeLessThan(200);
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.fontSize;
+    for (const img of document.querySelectorAll<HTMLImageElement>("[data-app-header] img")) img.style.width = "";
+  });
+  await page.setViewportSize(size);
 }
 
 /**
@@ -907,6 +931,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       // PR 7e-2a: both logos in the bar, each where the bar's color asks for it, and the favicon by /api/brand: with
       // the session it is the PNG; without one the middleware sends the request to the login.
       await expectBarLogos(page, themed, name, "both");
+      await expectWideLogoFits(page, name);
       await expectFavicon(page, "/api/brand/", "to the login");
 
       // The ring on the header bar is the bar's text, white on navy; inside the ⌘K dialog it is the preset's (PR 7d).

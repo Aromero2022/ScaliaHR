@@ -75,7 +75,7 @@ export default function PerformanceDashboard({
   const atRisk = goals.filter((g) => g.status === "AT_RISK").length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {stale && (
         <p role="alert" data-glass-strip className="text-sm text-danger-fg">
           {stale}
@@ -226,15 +226,15 @@ function GoalCard({ goal }: { goal: GoalRow }) {
   const config = STATUS_CONFIG[goal.status] || STATUS_CONFIG.NOT_STARTED;
 
   return (
-    <div data-glass-card className="flex items-start gap-4 rounded-xl border border-line bg-surface p-5">
+    <div data-glass-card className="flex items-start gap-4 rounded-xl border border-line bg-surface p-card-sm">
       <ProgressRing percentage={goal.progress_percentage} status={goal.status} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h3 className="truncate font-medium text-fg">{goal.title}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="min-w-0 font-medium break-words text-fg">{goal.title}</h3>
           <Badge enumName="GoalStatus" value={goal.status} className="shrink-0" />
         </div>
         {goal.description && (
-          <p className="mt-1 text-sm text-fg-muted line-clamp-2">{goal.description}</p>
+          <p className="mt-1 text-sm break-words text-fg-muted">{goal.description}</p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-subtle">
           {goal.metric && (
@@ -263,7 +263,7 @@ function FeedbackCard({ feedback }: { feedback: FeedbackRow }) {
   const subjectName = feedback.subject ? `${feedback.subject.first_name} ${feedback.subject.last_name}` : t.feedback.unknown;
 
   return (
-    <div data-glass-card className="rounded-xl border border-line bg-surface p-5">
+    <div data-glass-card className="rounded-xl border border-line bg-surface p-card-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Badge enumName="FeedbackCategory" value={feedback.category} />

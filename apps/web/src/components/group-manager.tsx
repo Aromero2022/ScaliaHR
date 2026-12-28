@@ -83,7 +83,7 @@ export default function GroupManager({ initialView, groupsError = null, optionsE
   const canWrite = !groupsError && !optionsError;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {stale && (
         <p role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
           {t.errors.viewStale}
@@ -104,7 +104,7 @@ export default function GroupManager({ initialView, groupsError = null, optionsE
         />
       ) : (
         <div data-glass-card className="rounded-xl border border-line bg-surface">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-card py-4">
             <h2 className="text-lg font-semibold text-fg">{t.heading(groupsError ? null : view.groups.length)}</h2>
             {canWrite && (
               <Button
@@ -119,7 +119,7 @@ export default function GroupManager({ initialView, groupsError = null, optionsE
             )}
           </div>
           {groupsError ? (
-            <div className="p-4 md:p-6">
+            <div className="p-4 md:p-card">
               <LoadError message={groupsError} />
             </div>
           ) : (
@@ -208,7 +208,7 @@ function GroupRow({
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-6"
+        className="flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-card md:py-row"
       >
         <span className="block min-w-0 flex-1 basis-48">
           <span className="flex flex-wrap items-center gap-2">
@@ -234,7 +234,7 @@ function GroupRow({
       </button>
 
       {expanded && (
-        <div id={panelId} className="border-t border-line bg-canvas px-4 py-4 md:px-6">
+        <div id={panelId} className="border-t border-line bg-canvas px-4 py-4 md:px-card">
           {group.isSystem ? (
             <p className="text-sm text-fg-muted">{t.systemHint}</p>
           ) : group.kind === "dynamic" ? (

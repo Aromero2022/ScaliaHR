@@ -22,7 +22,7 @@ export default async function LmsPage() {
   if (!allowed) return <AccessDenied />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">
           Formación (LMS)
@@ -32,7 +32,7 @@ export default async function LmsPage() {
         </p>
       </div>
 
-      <div className="rounded-lg border border-line bg-surface-muted p-6">
+      <div className="rounded-lg border border-line bg-surface-muted p-card">
         <h2 className="text-lg font-semibold text-fg">
           Acceder a la plataforma
         </h2>

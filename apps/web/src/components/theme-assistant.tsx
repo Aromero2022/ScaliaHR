@@ -212,11 +212,11 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
   const nowGone = elsewhere.filter((space) => images[space] === null).map((space) => a.review.items[space]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <section
         aria-labelledby="assistant-step"
         data-glass-card
-        className="space-y-5 rounded-xl border border-line bg-surface p-4 sm:p-6"
+        className="space-y-5 rounded-xl border border-line bg-surface p-4 sm:p-card"
         onClickCapture={(e) => {
           // The second click of a double click on «Siguiente» or «Atrás» lands on whatever the new step has there: it does nothing.
           if (e.detail < 2) clickedIn.current = step;
@@ -330,7 +330,7 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
               <Switch legend={a.review.device} name="assistant-device" labels={a.review.devices} value={device} onPick={setDevice} />
               <Switch legend={a.review.mode} name="assistant-mode" labels={a.review.modes} value={mode} onPick={setMode} />
             </div>
-            <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
+            <div className="grid grid-cols-1 items-start gap-section md:grid-cols-2">
               <Shot name={a.review.screens.login} device={device}>
                 {form.loginBrand ? (
                   // The login keeps Glass's own colors, whatever its variant.

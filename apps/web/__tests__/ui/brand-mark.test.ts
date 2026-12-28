@@ -41,7 +41,8 @@ const logos = () =>
     loading: img.getAttribute("loading"),
     className: img.className,
   }));
-const BOX = "h-8 w-auto max-w-40 object-contain text-sm text-on-header";
+// min-w-0 (PR 7h-2): with «Muy grande» a wide logo gives way to the bar's buttons at 360 px.
+const BOX = "h-8 w-auto min-w-0 max-w-40 object-contain text-sm text-on-header";
 
 describe("BrandMark (D18, PR 7e-2a)", () => {
   it("keeps Scalia's mark without a brand", async () => {

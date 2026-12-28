@@ -113,7 +113,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
   };
 
   const columns: Column<PicklistValueRow>[] = [
-    { key: "label", header: d.columns.label, className: "px-6 py-4 font-medium text-fg", cell: (v) => es(v) },
+    { key: "label", header: d.columns.label, className: "px-card py-row font-medium text-fg", cell: (v) => es(v) },
     {
       key: "labelEn",
       header: d.columns.labelEn,
@@ -141,7 +141,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
             key: "actions",
             header: d.columns.actions,
             action: true,
-            className: "px-6 py-4",
+            className: "px-card py-row",
             cell: (v: PicklistValueRow) => (
               <span className="flex flex-wrap gap-2">
                 <Button id={rowActionId(v)} variant="secondary" aria-label={d.editValue(es(v))} disabled={busy !== null} onClick={() => setEditing({ kind: "value", value: v })}>
@@ -165,7 +165,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
       {stale && (
         <p id="picklist-stale" tabIndex={-1} role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
@@ -178,7 +178,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
         </p>
       )}
 
-      <section data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-6">
+      <section data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-card">
         <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-fg-subtle">{d.code}</dt>

@@ -37,10 +37,10 @@ export default async function CompanySettingsPage() {
   const read = await loadCompanySettings();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-section">
       <ToolPageHeader tool={tool} />
       {!edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
-      <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-card">
         {read.error !== null ? (
           <LoadError message={read.error} />
         ) : (

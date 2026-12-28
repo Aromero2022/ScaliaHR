@@ -124,7 +124,7 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
       key: "person",
       header: t.columns.person,
       cell: (link) => (link.employeeId ? t.personWithNumber(link.personName, link.employeeId) : link.personName),
-      className: "px-6 py-4 font-medium text-fg",
+      className: "px-card py-row font-medium text-fg",
     },
     { key: "requestedAt", header: t.columns.requestedAt, cell: (link) => link.requestedAt },
     { key: "requestedBy", header: t.columns.requestedBy, cell: (link) => link.requestedBy },
@@ -144,7 +144,7 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
   ];
 
   return (
-    <section aria-labelledby={headingId} data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-6">
+    <section aria-labelledby={headingId} data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-card">
       <div className="space-y-2">
         <h2 id={headingId} className="text-base font-semibold text-fg">
           {t.heading}

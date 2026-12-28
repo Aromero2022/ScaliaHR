@@ -22,7 +22,7 @@ export default async function ManageRolesPage() {
   const { view, rolesError, groupsError } = await loadRolesView(bizUser.id);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip className="flex items-center justify-between">
         <div>
           <nav aria-label={messages.rolesPage.breadcrumb} className="flex items-center gap-2">

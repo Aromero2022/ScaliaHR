@@ -94,7 +94,7 @@ function PositionCard({ node, depth }: { node: PositionNode; depth: number }) {
         </p>
         <p className="text-xs text-fg-muted">{node.title}</p>
         <p className="text-xs text-fg-subtle">{node.department_name ?? ""}</p>
-        <span className="mt-2 inline-block rounded-full bg-warning-subtle px-2 py-0.5 text-[10px] font-medium text-warning-fg">
+        <span className="mt-2 inline-block rounded-full bg-warning-subtle px-2 py-0.5 text-[0.625rem] font-medium text-warning-fg">
           {messages.orgChart.toBeHired}
         </span>
       </div>

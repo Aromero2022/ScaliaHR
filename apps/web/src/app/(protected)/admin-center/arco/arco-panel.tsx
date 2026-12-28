@@ -156,7 +156,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
 
       {/* Pending requests */}
       {pending.length > 0 && (
-        <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+        <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
           <h2 className="mb-4 text-lg font-semibold text-fg">
             {t.pendingHeading}
           </h2>
@@ -173,7 +173,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
       )}
 
       {/* Resolved requests */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.historyHeading}
         </h2>

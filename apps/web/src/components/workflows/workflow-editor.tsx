@@ -236,7 +236,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
     {
       key: "version",
       header: t.versions.columns.version,
-      className: "px-6 py-4 font-medium text-fg",
+      className: "px-card py-row font-medium text-fg",
       cell: (v) =>
         v.id === definition.id ? (
           <span>
@@ -294,7 +294,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
         {!canEdit && <> {t.notices.readOnly}</>}
       </p>
 
-      <dl data-glass-card className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface p-6 text-sm sm:grid-cols-2">
+      <dl data-glass-card className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface p-card text-sm sm:grid-cols-2">
         <div>
           <dt className="text-fg-subtle">{f.code}</dt>
           <dd className="mt-1 font-mono text-fg wrap-anywhere">{definition.code}</dd>
@@ -430,7 +430,7 @@ function StepItem({
     { role: "cc" as const, label: s.cc },
   ];
   return (
-    <li data-glass-card className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+    <li data-glass-card className="rounded-xl border border-line bg-surface p-4 sm:p-card-sm">
       <h3 className="text-base font-semibold text-fg">{s.label(place)}</h3>
       <dl className="mt-3 space-y-3 text-sm">
         <div>

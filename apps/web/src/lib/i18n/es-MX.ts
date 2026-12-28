@@ -2062,6 +2062,16 @@ export const messages = {
         hint: "Textos, bordes y botones más marcados, para leer con menos esfuerzo.",
         options: { auto: "Según mi equipo", more: "Siempre" },
       },
+      fontSize: {
+        legend: "Tamaño de letra",
+        hint: "Agranda los textos y todo lo que los acompaña, en toda la app.",
+        options: { normal: "Normal", large: "Grande", extra_large: "Muy grande" },
+      },
+      density: {
+        legend: "Densidad",
+        hint: "«Compacta» deja menos espacio en tablas, tarjetas y secciones, para ver más a la vez. En el teléfono, las tablas no cambian.",
+        options: { comfortable: "Cómoda", compact: "Compacta" },
+      },
       motion: {
         legend: "Reducir movimiento",
         hint: "Quita las animaciones: lo que se abre, se cierra o se carga cambia al instante.",
@@ -2073,7 +2083,7 @@ export const messages = {
         options: { system: "Según mi equipo", reduce: "Reducir siempre" },
       },
     },
-    deviceNote: "«Según mi equipo» sigue la configuración de tu teléfono o computadora. «Restablecer» pone todas tus opciones en «Según mi equipo».",
+    deviceNote: "«Según mi equipo» sigue la configuración de tu teléfono o computadora. «Restablecer» pone esas opciones en «Según mi equipo», la letra en «Normal» y la densidad en «Cómoda».",
     save: "Guardar cambios",
     reset: "Restablecer",
     saved: "Guardamos tu apariencia.",

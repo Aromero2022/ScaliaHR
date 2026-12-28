@@ -52,7 +52,7 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
     {
       key: "name",
       header: p.columns.name,
-      className: "px-6 py-4 font-medium text-fg",
+      className: "px-card py-row font-medium text-fg",
       cell: (pl) => (
         <Link
           href={`/admin-center/picklists/${pl.code}`}
@@ -79,7 +79,7 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
       <div data-glass-strip className="flex flex-wrap items-end justify-between gap-4">
         <div className="w-full max-w-xs">

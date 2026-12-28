@@ -64,7 +64,7 @@ export function InboxTable({ rows: initial, caption, empty }: { rows: InboxListR
         {
           key: "request",
           header: t.columns.request,
-          className: "px-6 py-4",
+          className: "px-card py-row",
           cell: (row) => (
             <div className="min-w-0">
               <p className="font-medium text-fg">{row.title}</p>
@@ -72,14 +72,14 @@ export function InboxTable({ rows: initial, caption, empty }: { rows: InboxListR
             </div>
           ),
         },
-        { key: "role", header: t.columns.role, className: "px-6 py-4 text-fg-muted", cell: (row) => t.roles[row.role] },
-        { key: "status", header: t.columns.status, className: "px-6 py-4", cell: (row) => <Badge enumName="workflow_request_status" value={row.status} /> },
-        { key: "updated", header: t.columns.updated, className: "px-6 py-4 text-fg-muted", cell: (row) => row.updatedLabel },
+        { key: "role", header: t.columns.role, className: "px-card py-row text-fg-muted", cell: (row) => t.roles[row.role] },
+        { key: "status", header: t.columns.status, className: "px-card py-row", cell: (row) => <Badge enumName="workflow_request_status" value={row.status} /> },
+        { key: "updated", header: t.columns.updated, className: "px-card py-row text-fg-muted", cell: (row) => row.updatedLabel },
         {
           key: "open",
           header: t.columns.actions,
           action: true,
-          className: "px-6 py-4 text-right",
+          className: "px-card py-row text-right",
           cell: (row) => (
             <Link
               href={`/inbox/${row.id}`}

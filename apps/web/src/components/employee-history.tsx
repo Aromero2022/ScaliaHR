@@ -46,10 +46,10 @@ export default function EmployeeHistory({
       </button>
 
       {open && (
-        <div className="mt-4 relative ml-3 border-l-2 border-line pl-6 space-y-6">
+        <div className="mt-4 relative ml-3 border-l-2 border-line pl-6 space-y-section">
           {records.map((r, idx) => (
             <div key={r.id} className="relative">
-              <div className="absolute -left-[31px] top-1 h-3 w-3 rounded-full border-2 border-line bg-surface" />
+              <div className="absolute -left-[calc(1.875rem+1px)] top-1 h-3 w-3 rounded-full border-2 border-line bg-surface" />
               <div className="flex items-center gap-3 mb-2">
                 <span className="text-xs font-medium text-fg-muted">
                   {r.period}

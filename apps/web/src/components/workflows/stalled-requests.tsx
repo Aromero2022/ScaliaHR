@@ -51,7 +51,7 @@ export function StalledRequests({
     {
       key: "request",
       header: c.request,
-      className: "px-6 py-4 font-medium text-fg",
+      className: "px-card py-row font-medium text-fg",
       cell: (row) => (
         <>
           {row.workflowName}

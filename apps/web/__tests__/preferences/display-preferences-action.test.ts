@@ -27,7 +27,7 @@ import { messages } from "@/lib/i18n/es-MX";
 
 const t = messages.appearance;
 const err = vi.spyOn(console, "error").mockImplementation(() => {});
-const values = { theme: "dark", contrast: "more", motion: "reduce", transparency: "system" };
+const values = { theme: "dark", contrast: "more", motion: "reduce", transparency: "system", fontSize: "large", density: "compact" };
 const noSession = messages.workflowErrors.noSession;
 
 beforeEach(() => {
@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 
 describe("saveMyDisplayPreferences", () => {
-  it("saves the four values for the session's own person, and takes no one's id", async () => {
+  it("saves the six values for the session's own person, and takes no one's id", async () => {
     await expect(saveMyDisplayPreferences(values)).resolves.toEqual({});
     expect(saveDisplayPreferences).toHaveBeenCalledExactlyOnceWith({ authUserId: "auth-1", tenantId: "t-1" }, values);
   });
@@ -50,12 +50,14 @@ describe("saveMyDisplayPreferences", () => {
     expect(getClaims).not.toHaveBeenCalled();
   });
 
-  it.each([
+  it.each<[string, unknown]>([
     ["nothing", undefined],
     ["text", "dark"],
     ["a value outside its list", { ...values, theme: "sepia" }],
     ["motion turned on by force", { ...values, motion: "full" }],
-    ["a value missing", { theme: "dark", contrast: "more", motion: "reduce" }],
+    ["a font size outside its list", { ...values, fontSize: "small" }],
+    ["a density outside its list", { ...values, density: "tight" }],
+    ...Object.keys(values).map((key): [string, unknown] => [`a set without «${key}»`, Object.fromEntries(Object.entries(values).filter(([k]) => k !== key))]),
     ["an extra key", { ...values, user_id: "00000000-0000-4000-8000-000000000001" }],
     ["a tenant", { ...values, tenant_id: "00000000-0000-4000-8000-000000000001" }],
   ])("refuses %s with zod, before the session", async (_, input) => {

@@ -36,14 +36,14 @@ export default async function WorkflowsPage() {
     {
       key: "name",
       header: c.name,
-      className: "px-6 py-4 font-medium text-fg",
+      className: "px-card py-row font-medium text-fg",
       cell: (row) => (
         <Link href={`/admin-center/workflows/${row.href}`} className="inline-flex min-h-11 items-center text-accent-fg underline-offset-4 hover:underline">
           {row.name}
         </Link>
       ),
     },
-    { key: "code", header: c.code, className: "px-6 py-4 font-mono text-fg-muted", cell: (row) => row.code },
+    { key: "code", header: c.code, className: "px-card py-row font-mono text-fg-muted", cell: (row) => row.code },
     {
       key: "versions",
       header: c.versions,
@@ -65,7 +65,7 @@ export default async function WorkflowsPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <Link href="/admin-center" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
         {t.adminBack}

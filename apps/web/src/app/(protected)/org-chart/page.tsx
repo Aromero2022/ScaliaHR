@@ -68,7 +68,7 @@ export default async function OrgChartPage() {
   const vacantCount = nodes.filter((n) => n.is_vacant).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-section">
       <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">
           {messages.orgChart.heading}

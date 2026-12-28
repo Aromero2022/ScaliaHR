@@ -42,7 +42,7 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // «¿Olvidaste tu contraseña?» (PR 6d-2) is a switch, saved and audited with the rest.
 const t = messages.loginPolicy;
 
-const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
+const CARD = "space-y-5 rounded-xl border border-line bg-surface p-card";
 const CHECK = "h-4 w-4 shrink-0 rounded-sm border-control bg-surface-raised text-accent-fg focus:ring-focus";
 const RADIO = "h-4 w-4 shrink-0 border-control bg-surface-raised text-accent-fg focus:ring-focus";
 
@@ -278,7 +278,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
 
   return (
     <>
-      <form ref={formRef} onSubmit={submit} className="space-y-6" noValidate>
+      <form ref={formRef} onSubmit={submit} className="space-y-section" noValidate>
         <section aria-labelledby={`${mfaName}-password`} data-glass-card className={CARD}>
           <h2 id={`${mfaName}-password`} className="text-base font-semibold text-fg">
             {t.password.heading}

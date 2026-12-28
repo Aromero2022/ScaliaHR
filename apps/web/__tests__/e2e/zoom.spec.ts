@@ -6,16 +6,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { artifactsDir, storageStatePath } from "./support/env";
-import { PROTECTED_PAGES, captureFullPage, layoutProblems, openProtected, textAt200, type LayoutReport, type Role } from "./support/pages";
-
-function expectWhole(report: LayoutReport, where: string, before?: LayoutReport) {
-  expect(report.horizontalScroll, `${where}: horizontal scroll`).toBe(0);
-  expect(report.overlaps, `${where}: overlapping text or controls`).toEqual([]);
-  expect(report.offscreen, `${where}: text off the left edge`).toEqual([]);
-  expect(report.unreachable, `${where}: text of a fixed or sticky bar outside the window`).toEqual([]);
-  expect(report.clipped.filter((c) => !before?.clipped.includes(c)), `${where}: text cut only at 200 %`).toEqual([]);
-  expect(report.spilled.filter((c) => !before?.spilled.includes(c)), `${where}: text wider than its box`).toEqual([]);
-}
+import { PROTECTED_PAGES, captureFullPage, expectWhole, layoutProblems, openProtected, textAt200, type Role } from "./support/pages";
 
 async function checkZoom(page: Page, name: string, open: () => Promise<void>) {
   const shot = (file: string) => captureFullPage(page, path.join(artifactsDir(), "captures", "zoom", `${file}.png`));

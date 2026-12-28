@@ -27,7 +27,7 @@ export default async function ProfilePasswordPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-6">
+    <div className="mx-auto max-w-md space-y-section">
       {/* A full load, as the link that opened this page (profile/page.tsx). */}
       <a href="/profile" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
