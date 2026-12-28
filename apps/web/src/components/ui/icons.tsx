@@ -36,8 +36,9 @@ import X from "lucide-react/icons/x";
 import type { ReactElement } from "react";
 
 /**
- * An icon with its size as Tailwind classes; its color, only when it is not the one of the text around it. It takes no
- * name: TypeScript lets any attribute with a hyphen through, and an aria-label here would be dropped without a word.
+ * An icon takes its size as Tailwind classes, with a text color among them only when it is not the one of the text
+ * around it. It takes no name: TypeScript lets any attribute with a hyphen through, and an aria-label would be dropped
+ * without a word, so `never` refuses it.
  */
 export type IconComponent = (props: { className: string; "aria-label"?: never }) => ReactElement;
 

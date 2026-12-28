@@ -92,8 +92,8 @@ function characters(rel: string, source: string): string[] {
   ];
 }
 
-/** What a stylesheet paints as an icon, out of its comments: a character, or an SVG in a url(). */
-const painted = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "").match(/[\u00d7\u2022\u2039\u203a\u2190-\u2bff]|image\/svg|\.svg\b/g) ?? [];
+/** What a stylesheet paints as an icon, out of its comments: a character, written or escaped, or an SVG in a url(). */
+const painted = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "").match(/[\u00d7\u2022\u2039\u203a\u2190-\u2bff]|\\(?:2[0-9a-f]{3}|d7)\b|image\/svg|\.svg\b/gi) ?? [];
 
 const count = (found: string[]) => found.reduce<Record<string, number>>((all, key) => ({ ...all, [key]: (all[key] ?? 0) + 1 }), {});
 
@@ -117,7 +117,7 @@ describe("the app's icons (D18, D40, PR 7i-1)", () => {
   it("its version is exact, and the lock's", () => {
     const read = (file: string) => JSON.parse(readFileSync(path.resolve(__dirname, file), "utf-8"));
     const { dependencies, devDependencies } = read("../../package.json");
-    expect(Object.keys({ ...dependencies, ...devDependencies }).filter((name) => /icon|lucide|phosphor|tabler/i.test(name)), "the app has one icon set").toEqual(["lucide-react"]);
+    expect(Object.keys({ ...dependencies, ...devDependencies }).filter((name) => /icon|lucide|phosphor|tabler|feather|fontawesome/i.test(name)), "the app has one icon set").toEqual(["lucide-react"]);
     const version: string = dependencies["lucide-react"];
     expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(read("../../../../package-lock.json").packages["node_modules/lucide-react"].version).toBe(version);
@@ -198,6 +198,7 @@ describe("the rules catch each misuse (negative controls)", () => {
 
   it("a character or an SVG in a stylesheet, but not in its comments", () => {
     expect(painted('.a::after { content: "→"; }')).toEqual(["→"]);
+    expect(painted('.a::after { content: "\\2192"; }')).toEqual(["\\2192"]);
     expect(painted(".a { background: url(data:image/svg+xml;base64,AA); }")).toEqual(["image/svg"]);
     expect(painted('/* ⌘K → */ .a { content: ""; }')).toEqual([]);
   });
