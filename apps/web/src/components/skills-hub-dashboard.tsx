@@ -8,6 +8,7 @@ import {
 } from "@/app/(protected)/skills-hub/actions";
 import { messages } from "@/lib/i18n/es-MX";
 import { LoadError } from "@/components/ui/load-error";
+import { ConfirmedIcon, ExpandIcon } from "@/components/ui/icons";
 
 const t = messages.skillsHub;
 
@@ -268,7 +269,10 @@ function SkillRadar({
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-fg">{item.skill_name}</span>
                     {item.manager_level !== null && (
-                      <span className="text-xs text-success-fg">{t.managerAssessed}</span>
+                      <span className="inline-flex items-center text-xs text-success-fg">
+                        <ConfirmedIcon className="mr-1 h-3 w-3" />
+                        {t.managerAssessed}
+                      </span>
                     )}
                   </div>
                   <div className="flex items-center gap-3 text-xs">
@@ -654,6 +658,7 @@ function TeamView({ members }: { members: TeamMember[] }) {
               onClick={() =>
                 setExpandedMember(isExpanded ? null : member.user_id)
               }
+              aria-expanded={isExpanded}
               className="flex w-full items-center justify-between p-4 text-left transition hover:bg-surface-hover"
             >
               <div className="flex items-center gap-3">
@@ -672,14 +677,7 @@ function TeamView({ members }: { members: TeamMember[] }) {
                   <p className="text-xs text-fg-subtle">{t.memberSummary(skillCount, avgLevel, assessedByManager)}</p>
                 </div>
               </div>
-              <span
-                className={clsx(
-                  "text-fg-muted transition",
-                  isExpanded && "rotate-180"
-                )}
-              >
-                ▾
-              </span>
+              <ExpandIcon className={clsx("h-4 w-4 shrink-0 text-fg-muted transition", isExpanded && "rotate-180")} />
             </button>
 
             {isExpanded && (

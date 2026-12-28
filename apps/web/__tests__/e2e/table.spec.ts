@@ -164,7 +164,7 @@ test.describe("empleados: el resto de Table (D59, PR 7; pendiente de la 9c)", ()
     expect(first.total, "the demo seed has more than one page of active employees").toBeGreaterThan(20);
     const firstNames = await names(page);
     // «Siguiente» by keyboard.
-    await page.getByRole("link", { name: "Siguiente →" }).focus();
+    await page.getByRole("link", { name: "Siguiente", exact: true }).focus();
     await page.keyboard.press("Enter");
     await page.waitForURL((u) => u.pathname === "/employees" && u.searchParams.get("page") === "2");
     await expect(shown()).toHaveText(/^Mostrando 21–/);
@@ -173,7 +173,7 @@ test.describe("empleados: el resto de Table (D59, PR 7; pendiente de la 9c)", ()
     const secondNames = await names(page);
     expect(secondNames).toHaveLength(second.to - second.from + 1);
     expect(secondNames.filter((n) => firstNames.includes(n))).toEqual([]);
-    await expect(page.getByRole("link", { name: "← Anterior" })).toHaveAttribute("href", "/employees");
+    await expect(page.getByRole("link", { name: "Anterior", exact: true })).toHaveAttribute("href", "/employees");
     await expect(page.getByRole("main").getByText(`2 / ${Math.ceil(first.total / 20)}`)).toBeVisible();
     await rendered(page);
     expect(await horizontalScroll(page)).toBeLessThanOrEqual(0);

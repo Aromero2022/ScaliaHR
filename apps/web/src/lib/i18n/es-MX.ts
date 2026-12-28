@@ -278,8 +278,8 @@ export const messages = {
     viewProfile: "Ver perfil",
     ofEmployee: (name: string) => ` de ${name}`,
     showing: (from: number, to: number, total: number) => `Mostrando ${from}–${to} de ${total}`,
-    previous: "← Anterior",
-    next: "Siguiente →",
+    previous: "Anterior",
+    next: "Siguiente",
   },
   employeeDetail: {
     heading: "Empleado",
@@ -727,12 +727,12 @@ export const messages = {
       goals: (count: number | null) => (count === null ? "Mis Objetivos" : `Mis Objetivos (${count})`),
       feedback: (count: number | null) => (count === null ? "Feedback Continuo" : `Feedback Continuo (${count})`),
     },
-    newGoal: "+ Nuevo Objetivo",
-    sendFeedback: "+ Enviar Feedback",
+    newGoal: "Nuevo Objetivo",
+    sendFeedback: "Enviar Feedback",
     noGoals: "No tienes objetivos registrados.",
     noFeedback: "No hay feedback registrado.",
-    previous: "← Anteriores",
-    next: "Siguientes →",
+    previous: "Anteriores",
+    next: "Siguientes",
     goal: {
       metric: "Métrica:",
       target: (value: number) => ` — Objetivo: ${value}`,
@@ -774,7 +774,7 @@ export const messages = {
   roles: {
     // D45: null when the list could not be read; the heading does not claim zero.
     rolesHeading: (count: number | null) => (count === null ? "Roles de Permiso" : `Roles de Permiso (${count})`),
-    newRole: "+ Nuevo Rol",
+    newRole: "Nuevo Rol",
     adminBadge: "Administrador",
     noDescription: "Sin descripción",
     permissionsCount: (count: number) => (count === 1 ? "1 permiso" : `${count} permisos`),
@@ -870,7 +870,7 @@ export const messages = {
   // D63 (Phase 11, PR 2b): «Gestionar grupos», as SuccessFactors' Manage Permission Groups.
   groups: {
     heading: (count: number | null) => (count === null ? "Grupos de permiso" : `Grupos de permiso (${count})`),
-    newGroup: "+ Nuevo grupo",
+    newGroup: "Nuevo grupo",
     noGroups: "No hay grupos de permiso.",
     noDescription: "Sin descripción",
     kind: { static: "Estático", dynamic: "Dinámico" },
@@ -1875,7 +1875,7 @@ export const messages = {
     noRoleSkills: "No hay habilidades requeridas asociadas a tu puesto actual.",
     noRoleSkillsHint: "Contacta a tu administrador para configurar el perfil de competencias de tu rol.",
     profileVsRole: "Perfil vs. Requisitos del Puesto",
-    managerAssessed: "✓ Jefe directo",
+    managerAssessed: "Jefe directo",
     gap: (levels: number) => `Brecha: ${levels}`,
     assess: "Evaluar",
     yourLevelOf: (level: number) => `Tú: ${level}/5`,

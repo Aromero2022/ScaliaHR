@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ThemeAssistant } from "@/components/theme-assistant";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
+import { BackIcon } from "@/components/ui/icons";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { safeError } from "@/lib/errors/safe-error";
@@ -58,7 +59,7 @@ export default async function ThemeAssistantPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-section">
       <Link href="/admin-center/theme" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
-        <span aria-hidden="true">←&nbsp;</span>
+        <BackIcon className="mr-1 h-3.5 w-3.5" />
         {a.back}
       </Link>
       <h1 data-glass-strip className="text-2xl font-bold text-fg">

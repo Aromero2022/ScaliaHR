@@ -3,6 +3,7 @@
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { CloseIcon } from "@/components/ui/icons";
 import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 
@@ -114,9 +115,7 @@ function ToastItem({ toast, textId, onDismiss }: { toast: Toast; textId: string;
           onClick={() => onDismiss(toast.id)}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg"
         >
-          <svg aria-hidden="true" focusable="false" className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-          </svg>
+          <CloseIcon className="h-4 w-4" />
           <span className="sr-only">{messages.common.closeMessage}</span>
         </button>
       </div>

@@ -9,7 +9,7 @@ import { openProtected, watchPage } from "./support/pages";
 async function openFeedbackDialog(page: Page) {
   await openProtected(page, "/performance");
   await page.getByRole("button", { name: /^Feedback Continuo/ }).click();
-  await page.getByRole("button", { name: "+ Enviar Feedback" }).click();
+  await page.getByRole("button", { name: "Enviar Feedback", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Enviar Feedback" });
   await expect(dialog).toBeVisible();
   return dialog;

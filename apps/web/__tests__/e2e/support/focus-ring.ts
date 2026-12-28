@@ -36,7 +36,7 @@
 //   of it when it fits there, some of it when it is taller.
 // Motion is reduced by the specs, so the color read is the final one. Every
 // miss is collected, so one run reports all of them.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { NO_BRAND, brandedPreset, secondarySuggestions, type Brand } from "../../../src/lib/theme/brand";
 import { contrastRatio, luminance } from "../../../src/lib/theme/contrast";
 import { withGlassVariant, type GlassVariant } from "../../../src/lib/theme/glass-variant";
@@ -184,6 +184,13 @@ export async function collectStops(page: Page, set: StopSet, startWithFocused: b
     names.push(await focusedName(page));
   }
   return { names, closed: false };
+}
+
+/** PR 7i-1: keeps these controls as the stops of `set`, for a sweep of them alone. */
+export async function keepStops(controls: Locator, set: StopSet): Promise<void> {
+  await controls.evaluateAll((els, set) => {
+    window.__e2eStops = { ...window.__e2eStops, [set]: els.filter((el) => el instanceof HTMLElement) };
+  }, set);
 }
 
 /** Focuses every stop of `set` again, in order, and reads its indicator, what lies behind it and whether it shows. */

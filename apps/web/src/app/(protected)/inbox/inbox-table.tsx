@@ -5,6 +5,7 @@ import { useState } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Table } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { ForwardIcon } from "@/components/ui/icons";
 import { useRequestActed } from "@/components/workflows/request-acted";
 import type { WorkflowRequestStatus } from "@/lib/workflows/engine";
 import type { InboxRole } from "@/lib/workflows/inbox";
@@ -87,7 +88,7 @@ export function InboxTable({ rows: initial, caption, empty }: { rows: InboxListR
               className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg transition hover:text-fg"
             >
               {t.open}
-              <span aria-hidden="true">&nbsp;→</span>
+              <ForwardIcon className="ml-1 h-3.5 w-3.5" />
             </Link>
           ),
         },

@@ -70,7 +70,8 @@ describe("«Mis pendientes»: each row's link (Phase 11, PR 0)", () => {
     await show([row(1)]);
     const link = container.querySelector<HTMLAnchorElement>(`a[href="/inbox/${id(1)}"]`)!;
     expect(link.getAttribute("aria-label")).toBe("Abrir: Cambio de domicilio, sobre Persona 1");
-    expect(link.textContent?.replace(/\u00a0/g, " ")).toBe("Abrir →");
+    expect(link.textContent).toBe("Abrir");
+    expect(link.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
   });
 });
 

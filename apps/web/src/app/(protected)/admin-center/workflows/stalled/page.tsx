@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { LoadError } from "@/components/ui/load-error";
+import { BackIcon } from "@/components/ui/icons";
 import { StalledRequests } from "@/components/workflows/stalled-requests";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
@@ -36,7 +37,7 @@ export default async function StalledRequestsPage() {
   return (
     <div className="space-y-section">
       <Link href="/admin-center/workflows" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
-        <span aria-hidden="true">←&nbsp;</span>
+        <BackIcon className="mr-1 h-3.5 w-3.5" />
         {t.back}
       </Link>
       <div data-glass-strip className="min-w-0 max-w-3xl">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DetailIcon } from "@/components/ui/icons";
 import { messages } from "@/lib/i18n/es-MX";
 
 /** D42: the period comes formatted from the server; this component never formats dates. */
@@ -27,21 +28,10 @@ export default function EmployeeHistory({
     <div className="mt-4 border-t border-line pt-4">
       <button
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
         className="flex items-center gap-2 text-sm font-medium text-accent-fg hover:text-fg transition"
       >
-        <svg
-          className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={2}
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M8.25 4.5l7.5 7.5-7.5 7.5"
-          />
-        </svg>
+        <DetailIcon className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`} />
         {messages.history.show(label, records.length)}
       </button>
 

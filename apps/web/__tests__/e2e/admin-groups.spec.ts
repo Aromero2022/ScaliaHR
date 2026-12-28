@@ -57,7 +57,7 @@ const capture = (folder: string, name: string, width: number, theme: string) =>
 
 /** The editor of a new dynamic group on Sales, with its preview. */
 async function dynamicDraft(page: Page) {
-  await press(page, "button", "+ Nuevo grupo");
+  await press(page, "button", "Nuevo grupo");
   await expect(page.getByRole("heading", { level: 2, name: "Nuevo grupo" })).toBeFocused();
   await page.getByLabel("Nombre del grupo").fill(DYNAMIC);
   // The kind is a radio group: the arrows move to «Dinámico».
@@ -87,7 +87,7 @@ test.describe.serial("Gestionar grupos y Ver permisos de usuario (D63, PR 2b)", 
       await expect(page.getByRole("main").getByRole("button", { name: "Editar: All Employees" })).toHaveCount(0);
 
       // A static group: two people picked one after the other, the field ready for the next.
-      await press(page, "button", "+ Nuevo grupo");
+      await press(page, "button", "Nuevo grupo");
       await expect(page.getByRole("heading", { level: 2, name: "Nuevo grupo" })).toBeFocused();
       await page.getByLabel("Nombre del grupo").fill(STATIC);
       await pick(page, "Agregar persona", "Carmen", /^Carmen Reyes/);
@@ -130,7 +130,7 @@ test.describe.serial("Gestionar grupos y Ver permisos de usuario (D63, PR 2b)", 
       await expect(rowButton(page, COPY)).toBeFocused();
       await expect(rowButton(page, COPY)).toContainText("5 miembros");
 
-      // Deactivate the copy: it leaves the list and the focus goes to «+ Nuevo grupo».
+      // Deactivate the copy: it leaves the list and the focus goes to «Nuevo grupo».
       await press(page, "button", `Desactivar: ${COPY}`);
       dialog = page.getByRole("dialog", { name: `Desactivar grupo: ${COPY}` });
       await expectNoWcagViolations(page, "grupos desactivar (light)");
@@ -138,7 +138,7 @@ test.describe.serial("Gestionar grupos y Ver permisos de usuario (D63, PR 2b)", 
       await page.keyboard.press("Enter");
       await toast(page, `Grupo «${COPY}» desactivado.`);
       await expect(rowButton(page, COPY)).toHaveCount(0);
-      await expect(page.getByRole("main").getByRole("button", { name: "+ Nuevo grupo" })).toBeFocused();
+      await expect(page.getByRole("main").getByRole("button", { name: "Nuevo grupo", exact: true })).toBeFocused();
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();
@@ -223,7 +223,7 @@ test.describe.serial("Gestionar grupos y Ver permisos de usuario (D63, PR 2b)", 
         await employee.page.goto(target);
         await expect(employee.page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
         await expect(employee.page.getByRole("heading", { level: 1, name: /^(Grupos de permiso|Permisos de usuario)$/ }), target).toHaveCount(0);
-        await expect(employee.page.getByRole("button", { name: "+ Nuevo grupo" })).toHaveCount(0);
+        await expect(employee.page.getByRole("button", { name: "Nuevo grupo", exact: true })).toHaveCount(0);
       }
     } finally {
       await employee.done();

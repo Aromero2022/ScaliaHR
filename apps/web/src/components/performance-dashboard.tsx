@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField, SelectField, TextareaField } from "@/components/ui/field";
+import { AddIcon, BackIcon, ForwardIcon } from "@/components/ui/icons";
 import { StatCard } from "@/components/ui/stat-card";
 import { LoadError } from "@/components/ui/load-error";
 import { useToast } from "@/components/ui/toast";
@@ -117,7 +118,10 @@ export default function PerformanceDashboard({
       {activeTab === "goals" && (
         <div className="space-y-4">
           <div data-glass-strip className="flex justify-end">
-            <Button onClick={() => setGoalOpen(true)}>{t.newGoal}</Button>
+            <Button onClick={() => setGoalOpen(true)}>
+              <AddIcon className="-mr-1.5 h-3 w-3" />
+              {t.newGoal}
+            </Button>
           </div>
 
           {goalsError ? (
@@ -137,7 +141,10 @@ export default function PerformanceDashboard({
       {activeTab === "feedback" && (
         <div className="space-y-4">
           <div data-glass-strip className="flex justify-end">
-            <Button onClick={() => setFeedbackOpen(true)}>{t.sendFeedback}</Button>
+            <Button onClick={() => setFeedbackOpen(true)}>
+              <AddIcon className="-mr-1.5 h-3 w-3" />
+              {t.sendFeedback}
+            </Button>
           </div>
 
           {feedbackError ? (
@@ -157,6 +164,7 @@ export default function PerformanceDashboard({
             <div data-glass-strip className="flex items-center justify-between text-sm text-fg-muted">
               {feedbackPage > 1 ? (
                 <a href={`/performance?fb=${feedbackPage - 1}`} className="inline-flex min-h-11 items-center hover:text-fg">
+                  <BackIcon className="mr-1 h-3.5 w-3.5" />
                   {t.previous}
                 </a>
               ) : (
@@ -168,6 +176,7 @@ export default function PerformanceDashboard({
               {feedbackPage < feedbackPages ? (
                 <a href={`/performance?fb=${feedbackPage + 1}`} className="inline-flex min-h-11 items-center hover:text-fg">
                   {t.next}
+                  <ForwardIcon className="ml-1 h-3.5 w-3.5" />
                 </a>
               ) : (
                 <span />

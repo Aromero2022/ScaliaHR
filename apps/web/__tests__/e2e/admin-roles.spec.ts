@@ -47,7 +47,7 @@ const capture = (name: string, width: number, theme: string) =>
 
 /** The editor of a new role, with a sensitive permission granted to «Todos los empleados» with «Todos»: warned, not saved. */
 async function draftWithWarning(page: Page) {
-  await press(page, "button", "+ Nuevo Rol");
+  await press(page, "button", "Nuevo Rol");
   await expect(page.getByRole("heading", { level: 2, name: "Nuevo rol" })).toBeFocused();
   await page.getByLabel("Nombre del rol").fill(ROLE);
   await press(page, "checkbox", /^Ver el perfil propio/, "Space");
@@ -125,7 +125,7 @@ test.describe.serial("Gestionar roles (D63, PR 2a)", () => {
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
 
-      // The copy has none: deactivated, it leaves the list and the focus goes to «+ Nuevo Rol».
+      // The copy has none: deactivated, it leaves the list and the focus goes to «Nuevo Rol».
       await rowButton(page, COPY).focus();
       await page.keyboard.press("Enter");
       await press(page, "button", `Desactivar: ${COPY}`);
@@ -134,7 +134,7 @@ test.describe.serial("Gestionar roles (D63, PR 2a)", () => {
       await page.keyboard.press("Enter");
       await toast(page, `Rol «${COPY}» desactivado.`);
       await expect(rowButton(page, COPY)).toHaveCount(0);
-      await expect(page.getByRole("main").getByRole("button", { name: "+ Nuevo Rol" })).toBeFocused();
+      await expect(page.getByRole("main").getByRole("button", { name: "Nuevo Rol", exact: true })).toBeFocused();
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();

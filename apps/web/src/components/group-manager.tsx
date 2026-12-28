@@ -5,6 +5,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
+import { AddIcon, ExpandIcon } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
 import { LoadError } from "@/components/ui/load-error";
 import GroupEditor from "@/components/group-editor";
@@ -114,6 +115,7 @@ export default function GroupManager({ initialView, groupsError = null, optionsE
                   setEditing({ groupId: null });
                 }}
               >
+                <AddIcon className="-mr-1.5 h-3 w-3" />
                 {t.newGroup}
               </Button>
             )}
@@ -220,16 +222,7 @@ function GroupRow({
         </span>
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-subtle">
           <span>{t.membersCount(group.memberCount)}</span>
-          <svg
-            aria-hidden="true"
-            className={`h-4 w-4 transition ${expanded ? "rotate-180" : ""}`}
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={2}
-            stroke="currentColor"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-          </svg>
+          <ExpandIcon className={`h-4 w-4 transition ${expanded ? "rotate-180" : ""}`} />
         </span>
       </button>
 

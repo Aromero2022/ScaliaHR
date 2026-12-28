@@ -83,7 +83,7 @@ test.describe("diálogos de la empleada", () => {
       await setTheme(page, layout.theme);
       await openProtected(page, "/performance");
 
-      const goal = await checkWithKeyboard(page, page.getByRole("button", { name: "+ Nuevo Objetivo" }), "Nuevo Objetivo");
+      const goal = await checkWithKeyboard(page, page.getByRole("button", { name: "Nuevo Objetivo", exact: true }), "Nuevo Objetivo");
       await axeWithDialogOpen(page, `dialogo nuevo objetivo ${layout.width}px`, `nuevo-objetivo-${layout.width}`);
       await page.keyboard.press("Escape");
       await expect(goal).toBeHidden();
@@ -92,7 +92,7 @@ test.describe("diálogos de la empleada", () => {
       await tab.focus();
       await page.keyboard.press("Enter");
       await expect(tab).toHaveAttribute("aria-pressed", "true");
-      const feedback = await checkWithKeyboard(page, page.getByRole("button", { name: "+ Enviar Feedback" }), "Enviar Feedback");
+      const feedback = await checkWithKeyboard(page, page.getByRole("button", { name: "Enviar Feedback", exact: true }), "Enviar Feedback");
       await axeWithDialogOpen(page, `dialogo feedback ${layout.width}px`, `feedback-${layout.width}`);
       await page.keyboard.press("Escape");
       await expect(feedback).toBeHidden();

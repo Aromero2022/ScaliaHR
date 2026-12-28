@@ -1221,7 +1221,7 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  ← Anterior
+  Anterior
 » siguiente elemento
   1
 » siguiente elemento
@@ -1229,7 +1229,7 @@
 » siguiente elemento
   2
 » siguiente elemento
-  link, Siguiente →
+  link, Siguiente
 » activar (carga una página nueva)
   (nada)
 » lector iniciado en /employees?page=2
@@ -2221,7 +2221,7 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  link, ← Anterior
+  link, Anterior
 » título anterior
   heading, Empleados, level 1
 » siguiente elemento

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { messages } from "@/lib/i18n/es-MX";
 import { Table } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { ForwardIcon } from "@/components/ui/icons";
 
 const t = messages.employees;
 
@@ -79,7 +80,7 @@ export function EmployeesTable({ rows, empty }: { rows: EmployeeListRow[]; empty
               <Link href={`/employees/${emp.id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg transition hover:text-fg">
                 {t.viewProfile}
                 <span className="sr-only">{t.ofEmployee(`${emp.firstName} ${emp.lastName}`)}</span>
-                <span aria-hidden="true">&nbsp;→</span>
+                <ForwardIcon className="ml-1 h-3.5 w-3.5" />
               </Link>
             ) : null,
         },
