@@ -2081,9 +2081,12 @@ same chain as the four choices of PR 7h-1.
   the sides of a cell go from 24 to 16 px, as the card around it; the table's
   head from 12 to 8, never looser than its rows; the cards that already had less
   (20 px) to 16; and the rows of the lists of roles, groups and modules change
-  as a table's, from 768 px. The groups of a page (32 px), empty messages,
-  dialogs, the spacing of a form (D19) and the screens without a session keep
-  theirs.
+  as a table's, from 768 px. The groups of a page (32 px), the card
+  around the organization chart (32 px), empty messages, dialogs, the spacing of
+  a form (D19) and the screens without a session keep theirs.
+- **The card of a goal shows its whole title and description.** They were cut to
+  one and two lines, with no other place to read the rest, and at 360 px with
+  «Muy grande» a title was down to a few letters.
 - **Two columns of the same table**, `font_size` and `density`
   (`20270114000100_d18_font_size_and_density.sql`): NOT NULL with a default,
   each with its closed list, and the same grants by column for `prisma_app`
@@ -5875,7 +5878,9 @@ tokens.**
   its steps.
 - A card, a table's cell or a section with a fixed 24 px would not follow the
   person: `static/font-size-density.test.ts` lists, by file and with the reason,
-  the ones that keep it, and fails with any other.
+  the classes of 24 px left in the app's screens and components, and fails with
+  any other. A control whose own padding follows the density keeps its 44 px
+  with `min-h-11`, and the same test asks for it.
 
 ## D41 — Responsive Layout and Navigation
 

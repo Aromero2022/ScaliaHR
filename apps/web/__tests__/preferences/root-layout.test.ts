@@ -65,6 +65,14 @@ describe("<html> as the server sends it (D18, D40)", () => {
     }
   });
 
+  it("leaves no preference out: each one, chosen alone, changes <html>", () => {
+    const other: DisplayPreferences = { theme: "dark", contrast: "more", motion: "reduce", transparency: "reduce", fontSize: "large", density: "compact" };
+    const defaults = displayAttributes(DEFAULT_DISPLAY_PREFERENCES);
+    for (const key of Object.keys(DEFAULT_DISPLAY_PREFERENCES)) {
+      expect(displayAttributes({ ...DEFAULT_DISPLAY_PREFERENCES, [key]: other[key as keyof DisplayPreferences] }), key).not.toEqual(defaults);
+    }
+  });
+
   it("follows the device by default, and when the preferences could not be read", async () => {
     const device = { ...PRESET, "data-theme": "system", "data-contrast": "auto" };
     expect(await htmlAttributes(DEFAULT_DISPLAY_PREFERENCES)).toEqual(device);

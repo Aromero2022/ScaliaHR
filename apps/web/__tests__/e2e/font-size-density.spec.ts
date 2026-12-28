@@ -11,6 +11,8 @@
 // 4. The measures: the root at 16, 18 and 20 px; rows from 16 to 8 px, cards
 //    and sections from 24 to 16; and the phone's tables, the same in both
 //    densities.
+// 5. The card of a goal with a long title and description, which the demo data
+//    does not have: at 360 px with «Muy grande» it is read whole.
 // The form, the first paint and «Restablecer» are display-preferences.spec.ts's.
 import { expect, test, type Page } from "@playwright/test";
 import type { DisplayPreferences } from "../../src/lib/preferences/display";
@@ -19,7 +21,9 @@ import { PRESET_IDS } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
 import { setStoredPreferences } from "./support/display-preferences";
 import { e2eAccounts, storageStatePath } from "./support/env";
+import { withDb } from "./support/local-stack";
 import { HEIGHTS, PROTECTED_PAGES, WIDTHS, expectWhole, layoutProblems, openProtected, structure, watchPage, type Role } from "./support/pages";
+import { DEMO_TENANT } from "./support/tenant-zone";
 import { MODES, applyPreset, setMode, settle } from "./support/theme";
 
 const userId = (role: Role) => e2eAccounts().accounts[role].userId;
@@ -198,6 +202,51 @@ test.describe("las medidas de cada tamaño y densidad (D18, D40)", () => {
       expect((await root(page)).density).toBe("compact");
       if (width === 360) expect(await rows()).toEqual(comfortable);
       else expect(await rows()).not.toEqual(comfortable);
+      // The breakpoints do not move with the letter: a table from 768 px, a list of cards under it.
+      await setStoredPreferences(userId("empleada"), { fontSize: "extra_large" });
+      await openProtected(page, "/employees");
+      expect(await page.locator("[role=cell]").first().evaluate((el) => getComputedStyle(el).display === "table-cell")).toBe(width === 768);
     }
+  });
+});
+
+test.describe("una meta con título y descripción largos (D18, WCAG 1.4.4)", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("empleada")) });
+  const TITLE = "Reducir a la mitad el tiempo de respuesta del portal de nómina antes del cierre del ejercicio";
+  const DESCRIPTION =
+    "Medir cada pantalla, corregir las tres más lentas de cada mes y dejar escrito cómo se midió, para que el equipo de operaciones pueda repetir la medición sin ayuda el año que viene.";
+  const remove = () =>
+    withDb((db) =>
+      db.query("DELETE FROM public.performance_goals WHERE tenant_id = $1 AND user_id = $2 AND title = $3", [DEMO_TENANT, userId("empleada"), TITLE]),
+    );
+
+  test.beforeEach(async () => {
+    await remove();
+    await withDb((db) =>
+      db.query(
+        `INSERT INTO public.performance_goals (tenant_id, user_id, title, description, period_start, period_end)
+         VALUES ($1, $2, $3, $4, now() - interval '30 days', now() + interval '300 days')`,
+        [DEMO_TENANT, userId("empleada"), TITLE, DESCRIPTION],
+      ),
+    );
+    await setStoredPreferences(userId("empleada"), { fontSize: "extra_large" });
+  });
+  test.afterEach(async () => {
+    await remove();
+    await setStoredPreferences(userId("empleada"), null);
+  });
+
+  test("a 360 px con «Muy grande» se lee completa", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: HEIGHTS[360] });
+    await openProtected(page, "/performance");
+    const card = page.locator("[data-glass-card]").filter({ has: page.getByRole("heading", { name: TITLE }) });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(DESCRIPTION)).toBeVisible();
+    // Nothing of it is cut, whatever was cut before at 100 %: no line clamp, no ellipsis.
+    const cut = await card.evaluate((el) =>
+      [...el.querySelectorAll("h3, p")].filter((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1).map((n) => n.textContent),
+    );
+    expect(cut).toEqual([]);
+    expectWhole(await layoutProblems(page), "a long goal at 360 px with 125 %");
   });
 });

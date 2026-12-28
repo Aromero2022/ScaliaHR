@@ -69,7 +69,7 @@ export default async function RequiredPasswordChangePage() {
           <SignOutButton />
         </div>
       </header>
-      <main id="contenido" tabIndex={-1} className="mx-auto max-w-md space-y-6 px-4 py-12 focus:outline-none">
+      <main id="contenido" tabIndex={-1} className="mx-auto max-w-md space-y-section px-4 py-12 focus:outline-none">
         <div>
           <h1 className="text-2xl font-bold text-fg">{reset ? t.resetHeading : t.requiredHeading}</h1>
           <p className="mt-1 text-sm text-fg-muted">{reset ? t.resetIntro : t.requiredIntro}</p>

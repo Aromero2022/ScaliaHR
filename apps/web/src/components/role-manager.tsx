@@ -213,7 +213,7 @@ function RoleRow({
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-card md:py-row"
+        className="flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-card md:py-row"
       >
         {/* Only phrasing content inside a button: spans laid out as blocks. The text takes at least 12rem
             before the counts wrap below it, so at 200 % text no word is wider than its box (WCAG 1.4.4). */}

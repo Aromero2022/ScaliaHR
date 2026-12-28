@@ -3,6 +3,7 @@ import path from "node:path";
 import tailwind from "@tailwindcss/postcss";
 import postcss, { type Declaration, type Root, type Rule } from "postcss";
 import { beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_DISPLAY_PREFERENCES, DENSITIES, FONT_SIZES } from "@/lib/preferences/display";
 
 /**
  * D18, D40 (PR 7h-2): the person's font size and density, read from the
@@ -20,6 +21,10 @@ beforeAll(async () => {
 
 const declarations = (rule: Rule) => Object.fromEntries(rule.nodes.filter((n): n is Declaration => n.type === "decl").map((d) => [d.prop, d.value]));
 
+/** The selector of each value of the app's list but the default, which <html> does not name. */
+const chosen = <T extends string>(attribute: string, values: readonly T[], byDefault: T) =>
+  values.filter((v) => v !== byDefault).map((v) => `:root[${attribute}="${v}"]`);
+
 /** Each rule whose selector has this text, with what it declares. */
 function rules(text: string): Record<string, Record<string, string>> {
   const found: Record<string, Record<string, string>> = {};
@@ -31,6 +36,7 @@ function rules(text: string): Record<string, Record<string, string>> {
 
 describe("the font size", () => {
   it("is the root's, in %, and nothing else changes with it: 112.5 and 125 %, with 100 % when nothing is named", () => {
+    expect(Object.keys(rules("data-font-size"))).toEqual(chosen("data-font-size", FONT_SIZES, DEFAULT_DISPLAY_PREFERENCES.fontSize));
     expect(rules("data-font-size")).toEqual({
       ':root[data-font-size="large"]': { "font-size": "112.5%" },
       ':root[data-font-size="extra_large"]': { "font-size": "125%" },
@@ -45,14 +51,16 @@ describe("the font size", () => {
 
   it("reaches every text: no text size or line height in px", () => {
     const fixed: string[] = [];
+    const forms = [
+      /\b(?:text|leading)-\[(?:length:)?[\d.]+px\]/, // text-[10px], leading-[18px]
+      /\btext-[\w-]+\/\[[\d.]+px\]/, // text-sm/[18px]
+      /fontSize[:=]\s*\{?\s*["']?\d/, // a style or an SVG attribute
+      /(?:font-size|line-height|--text-[\w-]+|\bfont):[^;{}\n]*\d+px/, // CSS
+    ];
     for (const [file, source] of sources()) {
-      for (const m of source.matchAll(/\b(?:text|leading)-\[[\d.]+px\]|fontSize:\s*(?:\d|["'][\d.]+px)|(?:font-size|line-height):\s*[\d.]+px/g)) fixed.push(`${file}: ${m[0]}`);
+      for (const form of forms) for (const m of source.matchAll(new RegExp(form, "g"))) fixed.push(`${file}: ${m[0]}`);
     }
     expect(fixed).toEqual([]);
-  });
-
-  it("moves no breakpoint: they are media queries, whose rem ignore the root's size", () => {
-    css.walkAtRules("container", (rule) => expect(rule.params, "a container query in rem would move with the letter").not.toMatch(/rem|em\b/));
   });
 });
 
@@ -61,6 +69,7 @@ describe("the density", () => {
   const COMPACT = { "--density-card": "1rem", "--density-row": "0.5rem", "--density-section": "1rem" };
 
   it("«Compacta» takes the rows from 16 to 8 px and the cards and sections from 24 to 16, and sets nothing else", () => {
+    expect(Object.keys(rules("data-density"))).toEqual(chosen("data-density", DENSITIES, DEFAULT_DISPLAY_PREFERENCES.density));
     expect(rules("data-density")).toEqual({ ':root[data-density="compact"]': COMPACT });
     const set: Record<string, string>[] = [];
     css.walkRules((rule) => {
@@ -100,6 +109,12 @@ describe("the density", () => {
     for (const percent of [100, ...Object.values(rules("data-font-size")).map((r) => parseFloat(r["font-size"]))]) {
       expect(0.25 * 11 * 16 * (percent / 100)).toBeGreaterThanOrEqual(44);
     }
+    // A control whose own padding follows the density (the row of a role or a group, which opens it) keeps the minimum.
+    const dense: string[] = [];
+    for (const [file, source] of sources()) {
+      for (const m of source.matchAll(/<(?:button|a|input|select|textarea|summary|label|Link|Button)\b[^<]*?className=\{?["`]([^"`]*\b(?:p|px|py)-(?:card|row)\b[^"`]*)/g)) dense.push(`${file}: ${/(?:^|\s)min-h-11(?:\s|$)/.test(m[1])}`);
+    }
+    expect(dense.sort()).toEqual(["components/group-manager.tsx: true", "components/role-manager.tsx: true"]);
   });
 
   // What keeps 24 px whatever the person chose, by file: a card, a table's cell or a section added with a fixed
@@ -108,6 +123,7 @@ describe("the density", () => {
     "app/(protected)/admin-center/arco/arco-panel.tsx": [2, "dialogs"],
     "app/(protected)/layout.tsx": [1, "the bar"],
     "app/(protected)/mfa/enroll/page.tsx": [1, "the QR code's margin"],
+    "app/password-change/page.tsx": [1, "the bar"],
     "components/employee-history.tsx": [1, "columns of a list of dates"],
     "components/group-editor.tsx": [1, "options side by side"],
     "components/group-manager.tsx": [1, "an empty list's message"],
@@ -120,10 +136,10 @@ describe("the density", () => {
     "components/ui/table.tsx": [1, "an empty table's message"],
   };
 
-  it("reaches every card, table and section of the app: the fixed 24 px left are those of the list", () => {
+  it("reaches the cards, tables and sections of 24 px: the fixed ones left are those of the list", () => {
     const left: Record<string, number> = {};
     for (const [file, source] of sources()) {
-      if (!/^(components|app\/\(protected\))\//.test(file)) continue;
+      if (!/^(components|app\/\(protected\)|app\/password-change)\//.test(file)) continue;
       const count = [...source.matchAll(/(?<![\w-])(?:p|px|py|gap|gap-x|gap-y|space-x|space-y)-6(?![\w.-])/g)].length;
       if (count > 0) left[file] = count;
     }

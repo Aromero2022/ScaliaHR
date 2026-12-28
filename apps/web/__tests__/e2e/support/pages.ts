@@ -187,7 +187,10 @@ export async function layoutProblems(page: Page): Promise<LayoutReport> {
       const s = getComputedStyle(el);
       const hidesX = s.overflowX === "hidden" || s.overflowX === "clip" || s.textOverflow === "ellipsis";
       const hidesY = s.overflowY === "hidden" || s.overflowY === "clip";
-      if ((hidesX && el.scrollWidth > el.clientWidth + 1) || (hidesY && el.scrollHeight > el.clientHeight + 1)) clipped.push(describe(el));
+      if ((hidesX && el.scrollWidth > el.clientWidth + 1) || (hidesY && el.scrollHeight > el.clientHeight + 1)) {
+        // With its text, so one cut element never hides another of the same classes.
+        clipped.push(`${describe(el)} "${el.textContent.trim().slice(0, 24)}"`);
+      }
       const ownText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
       if (ownText && s.overflowX === "visible" && !s.display.startsWith("inline") && el.scrollWidth > el.clientWidth + 1) {
         spilled.push(`${describe(el)} "${el.textContent.trim().slice(0, 24)}"`);

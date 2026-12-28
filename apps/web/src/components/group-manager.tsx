@@ -208,7 +208,7 @@ function GroupRow({
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-card md:py-row"
+        className="flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-card md:py-row"
       >
         <span className="block min-w-0 flex-1 basis-48">
           <span className="flex flex-wrap items-center gap-2">

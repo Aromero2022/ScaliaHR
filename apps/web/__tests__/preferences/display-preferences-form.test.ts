@@ -63,7 +63,7 @@ describe("DisplayPreferencesForm", () => {
       expect(document.getElementById(fieldset.getAttribute("aria-describedby")!)?.textContent).toBeTruthy();
       expect(new Set([...fieldset.querySelectorAll("input")].map((i) => i.name)).size).toBe(1);
     }
-    expect(new Set([...container.querySelectorAll("input")].map((i) => i.name)).size).toBe(6);
+    expect(new Set([...container.querySelectorAll("input")].map((i) => i.name)).size).toBe(Object.keys(DEFAULT_DISPLAY_PREFERENCES).length);
     expect(container.querySelector("form")!.getAttribute("autocomplete")).toBe("off");
   });
 

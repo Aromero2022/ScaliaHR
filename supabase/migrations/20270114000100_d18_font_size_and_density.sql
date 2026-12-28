@@ -68,12 +68,14 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'D18: user_display_preferences takes the three own-row policies of prisma_app and no other';
   END IF;
-  -- Six values, each required, with a default and its closed list.
+  -- Six values, each required, with a default and its CHECK; what each list holds is display-preferences.test.ts's.
   IF (SELECT array_agg(c.column_name::text ORDER BY c.column_name) FROM information_schema.columns c
       WHERE c.table_schema = 'public' AND c.table_name = 'user_display_preferences'
         AND c.column_name = ANY (v_values) AND c.is_nullable = 'NO' AND c.column_default IS NOT NULL) IS DISTINCT FROM v_values
-     OR (SELECT count(*) FROM pg_constraint k WHERE k.conrelid = v_table AND k.contype = 'c' AND k.convalidated) <> cardinality(v_values) THEN
-    RAISE EXCEPTION 'D18: each value of user_display_preferences is required and has a default and a closed list';
+     OR (SELECT array_agg(a.attname::text ORDER BY a.attname)
+         FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey)
+         WHERE k.conrelid = v_table AND k.contype = 'c' AND k.convalidated) IS DISTINCT FROM v_values THEN
+    RAISE EXCEPTION 'D18: each value of user_display_preferences is required and has a default and one CHECK';
   END IF;
   -- has_table_privilege('public', …) reads what PUBLIC holds; has_any_column_privilege also sees a column grant.
   FOREACH v_role IN ARRAY ARRAY['public', 'anon', 'authenticated', 'service_role', 'worker_app'] LOOP
@@ -84,6 +86,7 @@ BEGIN
   END LOOP;
   -- prisma_app: nothing on the whole table; by column, it changes the six values and reads and inserts those and whose they are.
   IF has_table_privilege('prisma_app', v_table, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+     OR has_any_column_privilege('prisma_app', v_table, 'REFERENCES')
      OR EXISTS (
        SELECT 1
        FROM (VALUES ('UPDATE', v_values), ('INSERT', v_row), ('SELECT', v_row)) AS want (privilege, cols)
