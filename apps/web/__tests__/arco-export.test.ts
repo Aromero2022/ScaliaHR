@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NOTIFICATION_CHANNELS, NOTIFICATION_EVENTS } from "@scaliahr/email";
+import { NOTIFICATION_CHANNELS, NOTIFICATION_EVENTS } from "@scaliahr/email/notification-events";
 import { messages } from "@/lib/i18n/es-MX";
 import { ADMIN_TOOL_IDS } from "@/lib/admin-center/tools";
 import { DEFAULT_DISPLAY_PREFERENCES, DENSITIES, FONT_SIZES, REDUCE_MODES, type DisplayPreferences } from "@/lib/preferences/display";
