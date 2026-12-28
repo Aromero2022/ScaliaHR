@@ -441,7 +441,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `arco_requests` | ENABLE+FORCE | SELECT (own como subject + `arco.manage`, D47), INSERT (admin-only), UPDATE (admin-only); sin DELETE | Funciones: `anonymize_user()`, `export_user_data()`, `scrub_personal_data()` — desde el 2026-12-28 (D10), `export_user_data()` pide una solicitud de acceso abierta para exportar a otra persona, y el disparador `users_personal_preferences_anonymize` borra las preferencias, los avisos y los favoritos de quien se anonimiza |
+| `arco_requests` | ENABLE+FORCE | SELECT (own como subject + `arco.manage`, D47), INSERT (admin-only), UPDATE (admin-only); sin DELETE | Funciones: `anonymize_user()`, `export_user_data()`, `scrub_personal_data()` — desde el 2026-12-28 (D10), `export_user_data()` pide una solicitud de acceso abierta para exportar a otra persona, y el disparador `users_personal_preferences_anonymize`, sobre `users`, borra las preferencias, los avisos y los favoritos de quien se anonimiza |
 
 ### Rutas
 

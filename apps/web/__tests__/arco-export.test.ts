@@ -108,9 +108,12 @@ describe("the file: «preferencias» with the texts of the screens", () => {
     }
   });
 
-  it("is an error, never an incomplete file, when the section or one of its parts is missing", () => {
+  it("is an error, never an incomplete file, when a section or a part of «preferencias» is missing", () => {
     expect(() => arcoExportFile(SECTIONS, "America/Mexico_City")).toThrow();
     expect(() => arcoExportFile(null, "America/Mexico_City")).toThrow();
+    for (const section of Object.keys(SECTIONS)) {
+      expect(() => arcoExportFile({ ...SECTIONS, preferences: NOTHING, [section]: undefined }, "America/Mexico_City")).toThrow();
+    }
     for (const part of ["display", "notifications", "favorite_tools"]) {
       expect(() => file({ [part]: undefined })).toThrow();
     }
@@ -128,7 +131,8 @@ describe("the actions deliver a whole, recorded file or an error", () => {
     writeAuditLog.mockResolvedValue("log-1");
   });
 
-  it("records the download with the ids and the hash, and nothing the file says", async () => {
+  it.each(["pending", "in_progress"])("records the download of a %s request with the ids and the hash, and nothing the file says", async (status) => {
+    read.mockResolvedValue({ data: { ...REQUEST, status }, error: null });
     const result = await exportUserData(REQUEST.id);
     if (!result.success) throw new Error(result.error);
     expect(rpc).toHaveBeenCalledExactlyOnceWith("export_user_data", { p_user_id: REQUEST.subject_id });
@@ -163,6 +167,8 @@ describe("the actions deliver a whole, recorded file or an error", () => {
     rpc.mockResolvedValue({ data: SECTIONS, error: null });
     expect(await exportUserData(REQUEST.id)).toEqual({ success: false, error: "Error de arco.exportUserData" });
     expect(await processArcoRequest({ requestId: REQUEST.id, action: "approve" })).toEqual({ success: false, error: "Error de arco.processArcoRequest" });
+    // The approval asks for the data of the request's person too.
+    expect(rpc.mock.calls).toEqual(Array(2).fill(["export_user_data", { p_user_id: REQUEST.subject_id }]));
     expect(writeAuditLog).not.toHaveBeenCalled();
   });
 

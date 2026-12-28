@@ -457,11 +457,16 @@ the app (`user_display_preferences`, D18), the notices they turned on or off
 - **Someone else's data need an open request.** To export another person, an
   administrator needs an `acceso` request about them, pending or in progress, in
   the same company. The function asks for it, so the Data API does too, and the
-  action asks before calling it. Each person still exports their own without one.
+  action asks before calling it. Each person still reads their own through the
+  function without one; no screen offers it yet (Phase 20).
 - **The download is recorded** (`arco.data_exported`, with `write_audit_log`):
   who, about whom, the ARCO request's id, the file's SHA-256 and the HTTP
   request's id, never what the file says. If the entry cannot be written there
   is no download. The entry has the IP and the browser, as every other one.
+  Approving the request still leaves its own `arco.data_exported`, from before
+  this change: without the HTTP request's id, it is not a delivered file. An
+  administrator's direct call to the Data API needs the open request too, but
+  leaves no entry: the function only reads (Phase 20).
 - `service_role` and `prisma_app` lose their grants on `export_user_data`.
   `prisma_app` is a member of `authenticated`, so it still reaches it that way,
   under the same checks.
@@ -2099,7 +2104,8 @@ come in PR 7h-2.
   version's) leaves the pages as always, and «Apariencia» shows its own error
   with the request id and no form.
 - They are not in the ARCO export yet: an own PR after 7h-2 adds them, with the
-  notices' choices and the favorite tools (the user's answer 8).
+  notices' choices and the favorite tools (the user's answer 8). Done on
+  2026-12-28: see the note at the end of D18.
 
 **Update (2026-12-28, Phase 11 PR 7h-2): text size and density.** The second
 half of «User preferences», on the same screen, in the same row and through the

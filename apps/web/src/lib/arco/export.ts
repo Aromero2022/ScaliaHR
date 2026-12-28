@@ -23,7 +23,15 @@ const Preferences = z.strictObject({
   notifications: z.array(z.strictObject({ event_type: code, channel: code, enabled: z.boolean() })),
   favorite_tools: z.array(z.strictObject({ tool_id: code, created_at: z.string(), deleted_at: z.string().nullable() })),
 });
-const Exported = z.looseObject({ preferences: Preferences });
+/** The other sections only have to be there; in the order of the database's jsonb, which is the file's. */
+const Exported = z.looseObject({
+  user: z.looseObject({}),
+  exported_at: z.string(),
+  preferences: Preferences,
+  compensation: z.array(z.unknown()),
+  job_information: z.array(z.unknown()),
+  personal_information: z.array(z.unknown()),
+});
 
 const t = messages.arco.exportFile;
 
@@ -61,7 +69,7 @@ function preferencesSection({ display, notifications, favorite_tools }: z.infer<
   };
 }
 
-/** The file to deliver and its SHA-256. Throws when `data` is not what export_user_data() returns, `preferences` included. */
+/** The file to deliver and its SHA-256. Throws when a section of export_user_data() is missing. */
 export function arcoExportFile(data: unknown, timeZone: string): { json: string; hash: string } {
   const { preferences, ...sections } = Exported.parse(data);
   const json = JSON.stringify({ ...sections, preferencias: preferencesSection(preferences, timeZone) }, null, 2);

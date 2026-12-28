@@ -130,7 +130,8 @@ BEGIN
 END;
 $$;
 
--- The app calls it with the administrator's session, and nothing else does: service_role and prisma_app lose their grants.
+-- The app calls it with the administrator's session, and nothing else does: service_role and prisma_app lose their grants
+-- (prisma_app is a member of authenticated, and keeps what authenticated has).
 REVOKE ALL ON FUNCTION public.export_user_data(uuid) FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 GRANT EXECUTE ON FUNCTION public.export_user_data(uuid) TO authenticated;
 

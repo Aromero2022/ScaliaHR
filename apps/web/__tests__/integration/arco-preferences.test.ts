@@ -43,9 +43,13 @@ const TABLES = ["user_display_preferences", "notification_preferences", "admin_t
 const MARKED = "2026-12-01T18:00:00+00:00";
 const UNMARKED = "2026-12-05T18:00:00+00:00";
 
-/** A row of each table for the person, two of the notices and two of the favorites. */
+/** The person's rows: «Apariencia» with only «Reducir transparencia» as it was, two notices and two favorites. */
 async function choose(tenantId: string, userId: string) {
-  await db.query("INSERT INTO public.user_display_preferences (tenant_id, user_id, theme_mode, font_size) VALUES ($1, $2, 'dark', 'extra_large')", [tenantId, userId]);
+  await db.query(
+    `INSERT INTO public.user_display_preferences (tenant_id, user_id, theme_mode, contrast_mode, font_size, density, motion_mode)
+     VALUES ($1, $2, 'dark', 'more', 'extra_large', 'compact', 'reduce')`,
+    [tenantId, userId],
+  );
   await db.query(
     `INSERT INTO public.notification_preferences (tenant_id, user_id, event_type, channel, enabled, unsubscribe_version)
      VALUES ($1, $2, 'workflow.approved', 'email', false, 7), ($1, $2, 'workflow.commented', 'push', NULL, 0)`,
@@ -92,7 +96,7 @@ beforeAll(async () => {
   other = await world.createTenant();
   for (const [tenant, person] of [[t, t.employee], [t, t.manager], [other, other.employee]] as const) await choose(tenant.id, person.userId);
   // What tells the others' rows from the employee's, if one of them slipped into the export.
-  await db.query("UPDATE public.user_display_preferences SET theme_mode = 'light', density = 'compact' WHERE user_id <> $1 AND tenant_id IN ($2, $3)", [t.employee.userId, t.id, other.id]);
+  await db.query("UPDATE public.user_display_preferences SET theme_mode = 'light', font_size = 'large' WHERE user_id <> $1 AND tenant_id IN ($2, $3)", [t.employee.userId, t.id, other.id]);
   await db.query("UPDATE public.admin_tool_favorites SET tool_id = 'picklists' WHERE tool_id = 'arco' AND user_id <> $1 AND tenant_id IN ($2, $3)", [t.employee.userId, t.id, other.id]);
   await db.query("INSERT INTO public.notification_preferences (tenant_id, user_id, event_type, channel, enabled) VALUES ($1, NULL, 'workflow.rejected', 'push', false)", [t.id]);
 }, 60_000);
@@ -116,7 +120,7 @@ describe("export_user_data(): what the person keeps for themself, with stored co
     expect(error).toBeNull();
     // Exact: neither the notice that follows the company nor unsubscribe_version is there.
     expect(data.preferences).toEqual({
-      display: { theme: "dark", contrast: "auto", fontSize: "extra_large", density: "comfortable", motion: "system", transparency: "system" },
+      display: { theme: "dark", contrast: "more", fontSize: "extra_large", density: "compact", motion: "reduce", transparency: "system" },
       notifications: [{ event_type: "workflow.approved", channel: "email", enabled: false }],
       favorite_tools: [
         { tool_id: "arco", created_at: MARKED, deleted_at: null },
@@ -142,6 +146,14 @@ describe("export_user_data(): what the person keeps for themself, with stored co
   it("says so when the person never chose anything", async () => {
     const { data } = await exportOf(t.admin, t.admin);
     expect(data.preferences).toEqual({ display: null, notifications: [], favorite_tools: [] });
+  });
+
+  it("reads each value of «Apariencia» from its own column", async () => {
+    const { data: before } = await exportOf(t.employee, t.employee);
+    await db.query("UPDATE public.user_display_preferences SET contrast_mode = 'auto', motion_mode = 'system', transparency_mode = 'reduce', density = 'comfortable' WHERE user_id = $1", [t.employee.userId]);
+    const { data } = await exportOf(t.employee, t.employee);
+    await db.query("UPDATE public.user_display_preferences SET contrast_mode = 'more', motion_mode = 'reduce', transparency_mode = 'system', density = 'compact' WHERE user_id = $1", [t.employee.userId]);
+    expect(data.preferences.display).toEqual({ ...before.preferences.display, contrast: "auto", motion: "system", transparency: "reduce", density: "comfortable" });
   });
 
   // A new preference that the export does not name would be missing from the file without a word.
@@ -195,7 +207,13 @@ describe("the download and its audit entry", () => {
     if (!result.success) throw new Error(result.error);
     const { json, hash } = result.data;
     expect(JSON.parse(json).preferencias).toEqual({
-      apariencia: { "Claro u oscuro": "Oscuro", "Tamaño de letra": "Muy grande" },
+      apariencia: {
+        "Claro u oscuro": "Oscuro",
+        "Más contraste": "Siempre",
+        "Tamaño de letra": "Muy grande",
+        "Densidad": "Compacta",
+        "Reducir movimiento": "Reducir siempre",
+      },
       avisos: [{ aviso: "Solicitudes aprobadas", canal: "Correo", elección: "Desactivado" }],
       herramientas_favoritas: [
         { herramienta: "Derechos ARCO", marcada: "1 dic 2026", quitada: null },
