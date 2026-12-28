@@ -2,16 +2,19 @@
 // the 11 of the app: collapse or expand the menu; close «Más»; sign out in the header, and at the menu's foot; the
 // menu's links on the rail or collapsed; ⌘K's button under 640 px; a tool's star; close a dialog; close a toast; and the
 // two crosses of ARCO's dialogs. Each view here finds its own by what it paints, so one more fails the list; each keeps
-// its whole accessible name, hides its icon from a screen reader and draws the focus ring in Clean's 4 modes and with
-// the navy header (support/focus-ring.ts). As the shared administrator: none of these pages spends the «api» bucket (D66).
+// its whole accessible name, hides its icon from a screen reader, passes axe and draws the focus ring in Clean's 4 modes
+// and, with the navy header, in light and dark (support/focus-ring.ts). As the shared administrator: none of these pages
+// spends the «api» bucket (D66).
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { messages } from "../../src/lib/i18n/es-MX";
+import { PRESETS } from "../../src/lib/theme/presets";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, storageStatePath } from "./support/env";
 import { CLEAN_VARIANTS, keepStops, sweep } from "./support/focus-ring";
 import { withDb } from "./support/local-stack";
 import { HEIGHTS, openProtected, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
+import { MODES, applyPreset, setMode } from "./support/theme";
 
 const MARK = "[E2E] Controles de solo ícono";
 const LINKS = ["Inicio", "Mis pendientes", "Empleados", "Mi perfil", "Organigrama", "Desempeño", "Habilidades", "Administración"].map((name) => `link "${name}"`);
@@ -45,13 +48,19 @@ async function iconOnly(page: Page, scope: Locator): Promise<{ controls: Locator
   return { controls, names };
 }
 
-/** The controls of a view are the expected ones, whole; and each one's ring shows in every mode. */
+/** The controls of a view are the expected ones, whole; axe finds nothing there, in light; and each one's ring shows in every mode. */
 async function check(page: Page, where: string, scope: Locator, expected: readonly string[], stars = false): Promise<void> {
   const { controls, names } = await iconOnly(page, scope);
   expect(names.filter((name) => !STARS.test(name)), `${where}: the controls with an icon and no text`).toEqual(expected);
-  expect(names.filter((name) => STARS.test(name)).length > 0, `${where}: the stars of the tools`).toBe(stars);
+  const tools = stars ? await scope.getByRole("button", { name: /^Favorito: / }).count() : 0;
+  if (stars) expect(tools, `${where}: the tools`).toBeGreaterThan(0);
+  expect(names.filter((name) => STARS.test(name)), `${where}: the stars of the tools`).toHaveLength(tools);
   const icons = await controls.locator("svg").evaluateAll((all) => all.map((svg) => [svg.getAttribute("aria-hidden"), svg.getAttribute("focusable")]));
   expect(icons, `${where}: one icon each, hidden from a screen reader`).toEqual(names.map(() => ["true", "false"]));
+  // The sweep of the view before left its last preset and mode on the page.
+  await applyPreset(page, PRESETS.clean);
+  await setMode(page, PRESETS.clean, MODES[0]);
+  await expectNoWcagViolations(page, `${where}, solo íconos (light)`);
   // The ring shows for the focus of the keyboard: the last key pressed says so to the browser.
   await page.keyboard.press("Shift");
   await keepStops(controls, "dialog");
@@ -72,7 +81,6 @@ test.describe("Los controles de solo ícono (D18, D40, PR 7i-1)", () => {
     await page.getByRole("button", { name: "Contraer menú", exact: true }).press("Enter");
     await expect(page.getByRole("button", { name: "Expandir menú", exact: true })).toBeFocused();
     await check(page, "menú contraído a 1280 px", page.locator("body"), ['button "Expandir menú"', ...LINKS, 'button "Cerrar sesión"']);
-    await expectNoWcagViolations(page, "menú contraído (light)");
     await page.getByRole("button", { name: "Expandir menú", exact: true }).press("Enter");
     await expect(page.getByRole("button", { name: "Contraer menú", exact: true })).toBeFocused();
     expect(problems()).toEqual([]);
@@ -96,14 +104,16 @@ test.describe("Los controles de solo ícono (D18, D40, PR 7i-1)", () => {
     // The star's own toast. It waits while the focus is on its cross, so the sweep keeps it there.
     const star = page.getByRole("button", { name: "Favorito: Registro de auditoría", exact: true });
     await expect(star).toHaveAttribute("aria-pressed", "false");
+    await expect(star.locator("svg")).toHaveCSS("fill", "none");
     try {
       await star.press("Space");
       await expect(star).toHaveAttribute("aria-pressed", "true");
+      await expect(star.locator("svg")).not.toHaveCSS("fill", "none");
       const toast = page.locator("[data-toast]");
       await toast.getByRole("button", { name: messages.common.closeMessage, exact: true }).focus();
       await check(page, "el aviso", toast, [`button "${messages.common.closeMessage}"`]);
     } finally {
-      await star.press("Space");
+      if ((await star.getAttribute("aria-pressed")) === "true") await star.press("Space");
       await expect(star).toHaveAttribute("aria-pressed", "false");
     }
     expect(problems()).toEqual([]);
@@ -129,12 +139,10 @@ test.describe("Los controles de solo ícono (D18, D40, PR 7i-1)", () => {
       const dialog = page.locator("dialog[open]");
       await expect(dialog.getByRole("heading", { name: messages.arco.newRequest })).toBeVisible();
       await check(page, "la solicitud nueva", dialog, ['button "Cerrar"']);
-      await expectNoWcagViolations(page, "ARCO, solicitud nueva (light)");
       await page.keyboard.press("Escape");
       await page.getByRole("button").filter({ hasText: MARK }).press("Enter");
       await expect(dialog.getByRole("heading", { name: messages.arco.detail.heading })).toBeVisible();
       await check(page, "el detalle de una solicitud", dialog, ['button "Cerrar"']);
-      await expectNoWcagViolations(page, "ARCO, detalle de una solicitud (light)");
       expect(problems()).toEqual([]);
     } finally {
       await remove();

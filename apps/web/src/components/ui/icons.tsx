@@ -35,8 +35,11 @@ import UsersRound from "lucide-react/icons/users-round";
 import X from "lucide-react/icons/x";
 import type { ReactElement } from "react";
 
-/** An icon with its size as Tailwind classes; its color, only when it is not the one of the text around it. */
-export type IconComponent = (props: { className: string }) => ReactElement;
+/**
+ * An icon with its size as Tailwind classes; its color, only when it is not the one of the text around it. It takes no
+ * name: TypeScript lets any attribute with a hyphen through, and an aria-label here would be dropped without a word.
+ */
+export type IconComponent = (props: { className: string; "aria-label"?: never }) => ReactElement;
 
 const icon = (Glyph: typeof House, strokeWidth: 1.5 | 2): IconComponent =>
   function Icon({ className }) {

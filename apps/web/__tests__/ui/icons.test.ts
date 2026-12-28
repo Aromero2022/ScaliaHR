@@ -31,6 +31,21 @@ describe("components/ui/icons.tsx (D18, D40, PR 7i-1)", () => {
       expect(svg.children.length, name).toBeGreaterThan(0);
     }
   });
+
+  it("the ones that point somewhere point that way, and the org chart is Lucide's network", () => {
+    const drawings: Partial<Record<keyof typeof icons, string>> = {
+      BackIcon: "arrow-left",
+      ForwardIcon: "arrow-right",
+      CollapseMenuIcon: "chevrons-left",
+      ExpandMenuIcon: "chevrons-right",
+      ExpandIcon: "chevron-down",
+      DetailIcon: "chevron-right",
+      OrgChartIcon: "network",
+    };
+    for (const [name, drawing] of Object.entries(drawings)) {
+      expect(renderToStaticMarkup(createElement(icons[name as keyof typeof icons], { className: "h-4" })), name).toContain(`class="lucide lucide-${drawing} h-4"`);
+    }
+  });
 });
 
 describe("the employee's history (PR 7i-1)", () => {
@@ -52,9 +67,11 @@ describe("the employee's history (PR 7i-1)", () => {
     const button = container.querySelector("button")!;
     expect(button.textContent).toBe(messages.history.show("Puesto", 2));
     expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.querySelector("svg.rotate-90")).toBeNull();
     expect(container.textContent).not.toContain("Periodo 2");
     await act(async () => button.click());
     expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(button.querySelector("svg.rotate-90")).not.toBeNull();
     expect(container.textContent).toContain("Periodo 2");
     await act(async () => button.click());
     expect(button.getAttribute("aria-expanded")).toBe("false");

@@ -245,7 +245,7 @@ function PaginationLink({
   const href = `/employees${params.toString() ? `?${params.toString()}` : ""}`;
 
   // D59 (PR 7): a full load, not the client router. Next 15.5's router, going to this same route with another query,
-  // sometimes never commits (on main: «Siguiente →» 5 of 10; PR 6b's «Quitar filtro» in the inbox the same way).
+  // sometimes never commits (on main: «Siguiente» 5 of 10; PR 6b's «Quitar filtro» in the inbox the same way).
   return (
     <a
       href={href}

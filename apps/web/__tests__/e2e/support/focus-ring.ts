@@ -186,7 +186,7 @@ export async function collectStops(page: Page, set: StopSet, startWithFocused: b
   return { names, closed: false };
 }
 
-/** PR 7i-1: keeps these controls as the stops of `set`, for a sweep of them alone. */
+/** PR 7i-1: keeps these controls as the stops of `set`, for a sweep of them alone. `set` names the list to sweep; the controls may be anywhere on the page. */
 export async function keepStops(controls: Locator, set: StopSet): Promise<void> {
   await controls.evaluateAll((els, set) => {
     window.__e2eStops = { ...window.__e2eStops, [set]: els.filter((el) => el instanceof HTMLElement) };

@@ -102,9 +102,11 @@ describe("the Skills Hub keeps what was saved (D59, PR 7)", () => {
     await click(buttonByText(t.tabs.team));
     const row = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Gabriela Morales"))!;
     expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(row.querySelector("svg.rotate-180")).toBeNull();
     expect(buttonByText(t.assess)).toBeUndefined();
     await click(row);
     expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(row.querySelector("svg.rotate-180")).not.toBeNull();
     expect(buttonByText(t.assess)).toBeDefined();
     await click(row);
     expect(row.getAttribute("aria-expanded")).toBe("false");
