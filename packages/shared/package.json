@@ -26,6 +26,6 @@
     "typescript": "^5.7.0"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.1"
+    "@supabase/supabase-js": "^2.121.0"
   }
 }
