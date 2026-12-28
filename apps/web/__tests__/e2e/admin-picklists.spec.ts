@@ -205,8 +205,8 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       // A refused file: chosen with the keyboard (Space opens the file dialog), nothing imported, the summary takes the focus.
       const input = csv.getByLabel("Archivo CSV");
       const choose = async (name: string, rows: string[]) => {
-        await input.focus();
-        const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Space")]);
+        // Listening before the focus, not only before the key: the browser answers the focus once it intercepts the dialog.
+        const [chooser] = await Promise.all([page.waitForEvent("filechooser"), input.focus().then(() => page.keyboard.press("Space"))]);
         await chooser.setFiles({ name, mimeType: "text/csv", buffer: Buffer.from([allText.split("\r\n")[0].slice(1), ...rows, ""].join("\r\n")) });
       };
       await choose("errores.csv", ["nope,X,Equis,,10,active,2020-01-01,,", "test_state,NUEVO,Nuevo,,10,active,2020-01-01,,"]);
