@@ -123,8 +123,9 @@ export const E2E_ACCOUNTS = {
   // (D63, G4).
   adminTema: { email: `admin-tema@${E2E_EMAIL_DOMAIN}`, userId: employee(37), appRole: "employee", totp: true },
   // D18 (PR 7f-3): the walk over every protected page with Glass's three variants (theme-glass-routes.spec.ts), which
-  // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite and
-  // is no other suite's account.
+  // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite.
+  // Since PR 7i-2 she is also the account of the walk with axe (axe-walk-*.spec.ts), the only administrator more
+  // than one suite signs in with (E2E_WALK_FAMILY).
   adminVidrio: { email: `admin-vidrio@${E2E_EMAIL_DOMAIN}`, userId: employee(38), appRole: "hr_admin", totp: true, adminGroup: true },
   // D18 (PR 7g-3): the assistant of «Tema» (theme-wizard.spec.ts) and its timed run, which spend the reader's «api»
   // bucket on every render. Nicolás Bravo (e39) was added to seed.sql for this suite and is no other suite's account.
@@ -142,6 +143,7 @@ const RESERVED_ADDRESS_DOMAIN = "accounts.invalid";
 /**
  * D66 (PR 5c): the suite each of those administrators belongs to. No other spec signs in with them, and none
  * of these suites signs in with another administrator (apps/web/__tests__/scripts/e2e-suite-admins.test.ts).
+ * PR 7i-2: the walks over every protected page are the one exception, several files with one administrator (E2E_WALK_FAMILY).
  */
 export const E2E_SUITE_ADMINS = {
   "admin-event-reasons.spec.ts": "adminMotivos",
@@ -166,6 +168,27 @@ export const E2E_SUITE_ADMINS = {
   "admin-theme.spec.ts": "adminTema",
   "theme-glass-routes.spec.ts": "adminVidrio",
   "theme-wizard.spec.ts": "adminAsistente",
+  // PR 7i-2: the walk with axe, cut into files so a CI shard takes some of them (E2E_WALK_FAMILY).
+  "axe-walk-1.spec.ts": "adminVidrio",
+  "axe-walk-2.spec.ts": "adminVidrio",
+  "axe-walk-3.spec.ts": "adminVidrio",
+  "axe-walk-4.spec.ts": "adminVidrio",
+  "axe-walk-5.spec.ts": "adminVidrio",
+  "axe-walk-6.spec.ts": "adminVidrio",
+  "axe-walk-preferences.spec.ts": "adminVidrio",
+  "axe-walk-reduced-transparency.spec.ts": "adminVidrio",
+};
+
+/**
+ * D66, PR 7i-2 (the user's instruction: the walk with axe signs in as Irene Valdés, with no new account): the one
+ * administrator more than one suite has. The walks over every protected page are one suite cut into files: files run
+ * one at a time (workers: 1) and each CI shard has its own stack, so none spends the «api» bucket while another does.
+ * `support` are the modules that hold the pages' addresses for them; only the family's files may import one.
+ */
+export const E2E_WALK_FAMILY = {
+  owner: "adminVidrio",
+  suites: Object.keys(E2E_SUITE_ADMINS).filter((file) => E2E_SUITE_ADMINS[file] === "adminVidrio"),
+  support: ["support/protected-routes.ts", "support/axe-walk.ts"],
 };
 
 /**
@@ -823,8 +846,8 @@ async function cleanupObjectConfig(db) {
  * stopped half way is undone by switching each licensed module back on. Runs
  * as postgres: the guard still checks the license and the dependencies. Its
  * audit entries stay, as every audit entry does.
- * D18 (PR 7f-3): the walk with Glass licenses «Aprendizaje» while it measures
- * its page and takes the license back; a run that stopped half way is undone
+ * D18 (PR 7f-3): the walk with Glass, and since PR 7i-2 the walk with axe,
+ * licenses «Aprendizaje» while it measures its page and takes the license back; a run that stopped half way is undone
  * here, before the rest.
  */
 async function cleanupModules(db) {

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { E2E_DIR, TIMINGS_FILE } from "../../../../scripts/e2e-shard-plan.mjs";
 import { MARKER, SETUP_PROJECT, blobShard, checkBlobShards, checkShards, mergeShards } from "../../../../scripts/e2e-shards.mjs";
 import { blobMeta, zip } from "./support/zip-fixture";
 
@@ -10,7 +11,9 @@ import { blobMeta, zip } from "./support/zip-fixture";
  * D72: CI runs the e2e suite (D44) in shards; the e2e-report job joins their
  * artifacts into one, and checks that every test of the suite's list ran and
  * passed: each test once, and the login project, which every shard runs first,
- * once per shard; and, from the shards' blob reports, that no file ran in two.
+ * once per shard; and, from the shards' blob reports, that each shard ran the
+ * files its plan gives it and no other (PR 7i-2: scripts/e2e-shard-plan.mjs),
+ * so no file ran in two and none was left out.
  */
 
 const REPO = path.resolve(__dirname, "../../../..");
@@ -102,7 +105,7 @@ function withLink(dir: string) {
   return dir;
 }
 
-type Spec = { file: string; titles: string[]; title: string; project: string; status?: string };
+type Spec = { file: string; titles: string[]; title: string; project: string; status?: string; /** Where test() was called, when not in the spec file itself. */ calledIn?: string };
 /** A Playwright JSON report (the shape of --list and of merge-reports' json) with these tests. */
 function report(specs: Spec[]) {
   const files = new Map<string, Spec[]>();
@@ -177,12 +180,15 @@ describe("checkShards (D72)", () => {
   });
 });
 
+/** The metadata of a blob report whose run was given its files, not Playwright's --shard (PR 7i-2). */
+const planned = (version = 2) => JSON.stringify({ method: "onBlobReportMetadata", params: { version, userAgent: "Playwright/1.66.1", pathSeparator: "/" } });
+
 /** A shard's blob report: its metadata, its projects' tests, and an end event for each that ran. */
-function blob(current: number, total: number, ran: Spec[], listedOnly: Spec[] = []) {
+function blob(ran: Spec[], listedOnly: Spec[] = [], meta = planned()) {
   const id = (spec: Spec) => [spec.project, spec.file, ...spec.titles, spec.title].join("|");
   const projects = [...new Set([...ran, ...listedOnly].map((spec) => spec.project))];
   const events = [
-    blobMeta(current, total),
+    meta,
     ...projects.map((name) =>
       JSON.stringify({
         method: "onProject",
@@ -194,7 +200,7 @@ function blob(current: number, total: number, ran: Spec[], listedOnly: Spec[] = 
               .map((spec) => ({
                 title: spec.file,
                 location: { file: spec.file },
-                entries: [spec.titles.reduceRight<object>((entry, title) => ({ title, entries: [entry] }), { testId: id(spec), title: spec.title, location: { file: spec.file } })],
+                entries: [spec.titles.reduceRight<object>((entry, title) => ({ title, entries: [entry] }), { testId: id(spec), title: spec.title, location: { file: spec.calledIn ?? spec.file } })],
               })),
           },
         },
@@ -206,32 +212,45 @@ function blob(current: number, total: number, ran: Spec[], listedOnly: Spec[] = 
 }
 const D: Spec = { file: "b.spec.ts", titles: [], title: "otra", project: "chromium" };
 
-describe("checkBlobShards (D72)", () => {
-  it("reads which shard a blob report is and the files of the tests that ran in it", () => {
-    const shardOne = blobShard(blob(1, 2, [LOGIN, A, B], [C]), "report-1.zip");
-    expect(shardOne).toEqual({ current: 1, total: 2, ended: 3, files: { [SETUP_PROJECT]: new Set(["login.setup.ts"]), chromium: new Set(["a.spec.ts"]) } });
+/** Two shards: a.spec.ts and b.spec.ts in the first, zoom.spec.ts in the second. */
+const PLAN = [{ files: ["a.spec.ts", "b.spec.ts"] }, { files: ["zoom.spec.ts"] }];
+
+describe("checkBlobShards (D72, PR 7i-2)", () => {
+  it("reads the files of the tests that ran in a blob report", () => {
+    const shardOne = blobShard(blob([LOGIN, A, B], [C]), "report-1.zip");
+    expect(shardOne).toEqual({ ended: 3, files: { [SETUP_PROJECT]: new Set(["login.setup.ts"]), chromium: new Set(["a.spec.ts"]) } });
   });
 
-  it("passes when the blobs are shards 1 to count and each file ran in one of them", () => {
+  // The walk with axe: its tests are written in a module its spec files share, and each still counts for its spec.
+  it("reads a test's file from the suite it runs in, not from where test() was called", () => {
+    const shared = { ...C, calledIn: "support/axe-walk.ts" };
+    expect(blobShard(blob([LOGIN, shared]), "report-2.zip").files.chromium).toEqual(new Set(["zoom.spec.ts"]));
+    expect(checkBlobShards([{ name: "report-1.zip", zip: blob([LOGIN, A, B, D]) }, { name: "report-2.zip", zip: blob([LOGIN, shared]) }], PLAN)).toEqual({ files: 3, ended: 6 });
+  });
+
+  it("passes when the blobs are shards 1 to count and each ran the files of its plan", () => {
     const blobs = [
-      { name: "report-2.zip", zip: blob(2, 2, [LOGIN, C, D]) },
-      { name: "report-1.zip", zip: blob(1, 2, [LOGIN, A, B]) },
+      { name: "report-2.zip", zip: blob([LOGIN, C]) },
+      { name: "report-1.zip", zip: blob([LOGIN, A, B, D]) },
     ];
-    expect(checkBlobShards(blobs, 2)).toEqual({ files: 3, ended: 6 });
+    expect(checkBlobShards(blobs, PLAN)).toEqual({ files: 3, ended: 6 });
   });
 
   it.each([
-    ["a file split across two shards", () => [{ name: "report-1.zip", zip: blob(1, 2, [LOGIN, A]) }, { name: "report-2.zip", zip: blob(2, 2, [LOGIN, B, C]) }], "a file ran in more than one shard, so a serial suite may have been split:\nchromium › a.spec.ts: shards 1, 2"],
-    ["a missing shard", () => [{ name: "report-1.zip", zip: blob(1, 2, [LOGIN, A, B, C]) }], "the blob reports are shards 1/2, not 1/2 to 2/2"],
-    ["a shard of another total", () => [{ name: "report-1.zip", zip: blob(1, 3, [LOGIN, A, B]) }, { name: "report-2.zip", zip: blob(2, 2, [LOGIN, C]) }], "the blob reports are shards 1/3, 2/2, not 1/2 to 2/2"],
-    ["the same shard twice", () => [{ name: "report-1.zip", zip: blob(1, 2, [LOGIN, A, B]) }, { name: "report-2.zip", zip: blob(1, 2, [LOGIN, C]) }], "report-2.zip holds shard 1"],
-    ["a blob of another version", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": blobMeta(1, 1, 3) }) }], "report-1.zip: not a blob report of version 2"],
-    ["a blob run without --shard", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": JSON.stringify({ method: "onBlobReportMetadata", params: { version: 2 } }) }) }], "report-1.zip: its metadata names no shard: did it run with --shard?"],
-    ["a test that ended outside its projects", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": `${blobMeta(1, 1)}\n${JSON.stringify({ method: "onTestEnd", params: { test: { testId: "x" } } })}` }) }], "report-1.zip: a test ended that none of its projects lists"],
-    ["a shard that ran the login project alone", () => [{ name: "report-1.zip", zip: blob(1, 2, [LOGIN, A, B, C]) }, { name: "report-2.zip", zip: blob(2, 2, [LOGIN]) }], "report-2.zip ran no test outside the login project"],
-    ["a shard that ended no test", () => [{ name: "report-1.zip", zip: blob(1, 2, [LOGIN, A, B]) }, { name: "report-2.zip", zip: blob(2, 2, [], [C]) }], "report-2.zip ran no test outside the login project"],
+    ["a file split across two shards", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, D]) }, { name: "report-2.zip", zip: blob([LOGIN, B, C]) }], "report-2.zip ran a.spec.ts, which the plan does not give shard 2"],
+    ["a file of the plan that no shard ran", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B]) }, { name: "report-2.zip", zip: blob([LOGIN, C]) }], "report-1.zip did not run b.spec.ts, which the plan gives shard 1"],
+    ["a file that ran in another shard than its own", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B]) }, { name: "report-2.zip", zip: blob([LOGIN, C, D]) }], "report-1.zip did not run b.spec.ts, which the plan gives shard 1\nreport-2.zip ran b.spec.ts, which the plan does not give shard 2"],
+    ["a file the plan does not have", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B, D]) }, { name: "report-2.zip", zip: blob([LOGIN, C, { ...C, file: "new.spec.ts" }]) }], "report-2.zip ran new.spec.ts, which the plan does not give shard 2"],
+    ["a missing shard", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B, C, D]) }], "the blob reports are report-1.zip, not report-1.zip to report-2.zip"],
+    ["a shard too many", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B, D]) }, { name: "report-2.zip", zip: blob([LOGIN, C]) }, { name: "report-3.zip", zip: blob([LOGIN]) }], "the blob reports are report-1.zip, report-2.zip, report-3.zip, not report-1.zip to report-2.zip"],
+    ["a blob with another name", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B, D]) }, { name: "report-abc123.zip", zip: blob([LOGIN, C]) }], "the blob reports are report-1.zip, report-abc123.zip, not report-1.zip to report-2.zip"],
+    ["a blob of another version", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": planned(3) }) }, { name: "report-2.zip", zip: blob([LOGIN, C]) }], "report-1.zip: not a blob report of version 2"],
+    ["a blob run with Playwright's own --shard", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B, D], [], blobMeta(1, 2)) }, { name: "report-2.zip", zip: blob([LOGIN, C]) }], "report-1.zip: it ran with Playwright's --shard, which splits the files of its plan again"],
+    ["a test that ended outside its projects", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": `${planned()}\n${JSON.stringify({ method: "onTestEnd", params: { test: { testId: "x" } } })}` }) }, { name: "report-2.zip", zip: blob([LOGIN, C]) }], "report-1.zip: a test ended that none of its projects lists"],
+    ["a shard that ran the login project alone", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B, D]) }, { name: "report-2.zip", zip: blob([LOGIN]) }], "report-2.zip ran no test outside the login project"],
+    ["a shard that ended no test", () => [{ name: "report-1.zip", zip: blob([LOGIN, A, B, D]) }, { name: "report-2.zip", zip: blob([], [C]) }], "report-2.zip ran no test outside the login project"],
   ])("fails on %s", (_case, blobs, message) => {
-    expect(() => checkBlobShards(blobs(), 2)).toThrow(message);
+    expect(() => checkBlobShards(blobs(), PLAN)).toThrow(message);
   });
 });
 
@@ -248,18 +267,29 @@ describe("scripts/e2e-shards.mjs, run as the e2e-report job runs it (D72)", () =
   it("checks and says how many tests ran where", () => {
     const dir = temp("d72-check-");
     mkdirSync(path.join(dir, "blobs"));
-    writeFileSync(path.join(dir, "blobs/report-1.zip"), blob(1, 2, [LOGIN, A, B]));
-    writeFileSync(path.join(dir, "blobs/report-2.zip"), blob(2, 2, [LOGIN, C]));
+    // The repository the plan is made for: two spec files and their seconds, so a.spec.ts is shard 1's and zoom.spec.ts shard 2's.
+    const root = path.join(dir, "repo");
+    mkdirSync(path.join(root, E2E_DIR), { recursive: true });
+    for (const file of ["a.spec.ts", "zoom.spec.ts"]) writeFileSync(path.join(root, E2E_DIR, file), "");
+    writeFileSync(path.join(root, TIMINGS_FILE), JSON.stringify({ "a.spec.ts": 20, "zoom.spec.ts": 10 }));
+    writeFileSync(path.join(dir, "blobs/report-1.zip"), blob([LOGIN, A, B]));
+    writeFileSync(path.join(dir, "blobs/report-2.zip"), blob([LOGIN, C]));
     writeFileSync(path.join(dir, "list.json"), JSON.stringify(LIST));
     writeFileSync(path.join(dir, "merged.json"), JSON.stringify(report([LOGIN, LOGIN, A, B, C].map(passed))));
-    const check = (merged: string, count: string) => run("check", path.join(dir, "list.json"), path.join(dir, merged), path.join(dir, "blobs"), count);
+    const check = (merged: string, count: string) => run("check", path.join(dir, "list.json"), path.join(dir, merged), path.join(dir, "blobs"), count, root);
     const result = check("merged.json", "2");
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(
-      "e2e shards: the 2 blob reports are shards 1 to 2, and each of the 2 test files ran in one of them\n" +
+      "e2e shards: the 2 blob reports are shards 1 to 2, and each of the 2 test files ran in the shard its plan gives it\n" +
         "e2e shards: the suite lists 4 tests; each of its 3 other tests ran in exactly one of the 2 shards and the 1 of login in each; 5 runs: 5 passed\n",
     );
-    expect(check("merged.json", "3").stderr).toContain("::error::the blob reports are shards 1/2, 2/2, not 1/3 to 3/3");
+    expect(check("merged.json", "1").stderr).toContain("::error::the blob reports are report-1.zip, report-2.zip, not report-1.zip to report-1.zip");
+    // A spec file without its seconds: no plan, so no check passes.
+    writeFileSync(path.join(root, E2E_DIR, "new.spec.ts"), "");
+    const untimed = check("merged.json", "2");
+    expect(untimed.status).toBe(1);
+    expect(untimed.stderr).toContain(`::error::${TIMINGS_FILE} has no seconds for new.spec.ts`);
+    rmSync(path.join(root, E2E_DIR, "new.spec.ts"));
     writeFileSync(path.join(dir, "failed.json"), JSON.stringify(report([passed(LOGIN), passed(LOGIN), passed(A), { ...B, status: "failed" }, passed(C)])));
     const failed = check("failed.json", "2");
     expect(failed.status).toBe(1);
@@ -268,7 +298,7 @@ describe("scripts/e2e-shards.mjs, run as the e2e-report job runs it (D72)", () =
 
   it.each([
     ["merge without shards", ["merge", "out", "blobs"], "usage: e2e-shards.mjs merge <out-dir> <blobs-dir> <shard-dir>..."],
-    ["check without a count", ["check", "list.json", "merged.json", "blobs"], "usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count>"],
+    ["check without a count", ["check", "list.json", "merged.json", "blobs"], "usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count> [repository]"],
     ["check with a count of 0", ["check", "list.json", "merged.json", "blobs", "0"], "usage: e2e-shards.mjs check"],
     ["an unknown command", ["join"], "usage: e2e-shards.mjs merge|check"],
   ])("fails with an annotation on %s", (_case, args, message) => {

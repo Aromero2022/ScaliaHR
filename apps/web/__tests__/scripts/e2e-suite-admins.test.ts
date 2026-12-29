@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { E2E_ACCOUNTS, E2E_SUITE_ADMINS } from "../../../../scripts/e2e-accounts.mjs";
+import { E2E_ACCOUNTS, E2E_SUITE_ADMINS, E2E_WALK_FAMILY } from "../../../../scripts/e2e-accounts.mjs";
 import { SUITE_ADMIN_KEYS } from "../e2e/support/env";
 
 /**
@@ -22,6 +22,11 @@ import { SUITE_ADMIN_KEYS } from "../e2e/support/env";
  * D66 (PR 5g), stricter: «Avisos de la empresa» joins the spending pages, and
  * every page of the app that calls limitRead() must be one of those two lists,
  * so a new spending page cannot be left out of this check.
+ *
+ * D66 (PR 7i-2): one family of suites shares its administrator, the walks over
+ * every protected page (E2E_WALK_FAMILY): exactly the files the map gives her,
+ * with the modules that hold the pages' addresses, which no other file may
+ * import. Any other shared administrator still fails.
  */
 
 const E2E_DIR = path.resolve(__dirname, "../e2e");
@@ -67,12 +72,28 @@ function accountsIn(source: string): Set<string> {
   return found;
 }
 
-/** What breaks the rule, for a set of e2e sources (file → text) and the suites' map. */
-function violations(sources: Record<string, string>, suites: Record<string, string>): string[] {
+interface Family {
+  owner: string;
+  suites: readonly string[];
+  support: readonly string[];
+}
+const NO_FAMILY: Family = { owner: "", suites: [], support: [] };
+/** Whether a file imports the module, by its file's name: "./support/x" in a spec and "./x" in support both name support/x.ts. */
+const imports = (source: string, held: string) => new RegExp(`from\\s+["'](\\./support|\\.)/${held.replace(/^support\//, "").replace(/\.ts$/, "")}["']`).test(code(source));
+
+/** What breaks the rule, for a set of e2e sources (file → text), the suites' map and the one family that shares an administrator. */
+function violations(sources: Record<string, string>, suites: Record<string, string>, family: Family = NO_FAMILY): string[] {
   const problems: string[] = [];
   const owners = new Map<string, string[]>();
   for (const [suite, owner] of Object.entries(suites)) owners.set(owner, [...(owners.get(owner) ?? []), suite]);
-  for (const [owner, list] of owners) if (list.length > 1) problems.push(`${owner} is shared by ${list.join(", ")}`);
+  const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join();
+  for (const [owner, list] of owners) if (list.length > 1 && !(owner === family.owner && same(list, family.suites))) problems.push(`${owner} is shared by ${list.join(", ")}`);
+  for (const held of family.support) {
+    if (!Object.hasOwn(sources, held)) problems.push(`${held} is the family's but not among the sources`);
+    for (const [file, source] of Object.entries(sources)) {
+      if (!family.suites.includes(file) && !family.support.includes(file) && imports(source, held)) problems.push(`${file} imports ${held}, which only the walks of ${family.owner} may`);
+    }
+  }
   for (const suite of Object.keys(suites)) if (!Object.hasOwn(sources, suite)) problems.push(`${suite} is in the map but not among the specs`);
   for (const [file, source] of Object.entries(sources)) {
     if (LISTS.has(file)) continue;
@@ -81,6 +102,9 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
     if (own !== undefined) {
       for (const key of admins) if (key !== own) problems.push(`${file} signs in with ${key}, not its own ${own}`);
       if (!admins.includes(own)) problems.push(`${file} never signs in with its own ${own}`);
+    } else if (family.support.includes(file)) {
+      // The addresses are the family's suites': the module itself signs nobody in.
+      for (const key of [...accountsIn(source)].filter(isSuiteAdmin)) problems.push(`${file} names ${key}: the walks' modules sign nobody in`);
     } else {
       if (SPENDING_PAGES.test(code(source))) problems.push(`${file} opens a page that spends the «api» bucket without an administrator of its own`);
       if (REASSIGNING_PAGES.test(code(source))) problems.push(`${file} opens the stalled requests without an administrator of its own`);
@@ -118,7 +142,18 @@ function e2eSources(dir = E2E_DIR, prefix = ""): Record<string, string> {
 
 describe("e2e: one administrator per suite of «Gestionar datos» and the Picklist Center (D66, PR 5c)", () => {
   it("finds no violation in the e2e sources", () => {
-    expect(violations(e2eSources(), SUITES)).toEqual([]);
+    expect(violations(e2eSources(), SUITES, E2E_WALK_FAMILY)).toEqual([]);
+  });
+
+  // PR 7i-2: the walks' family is Irene Valdés's, the Glass walk and the files of the axe walk, and nothing else.
+  it("lets only the walks over every protected page share an administrator (PR 7i-2)", () => {
+    expect(E2E_WALK_FAMILY.owner).toBe("adminVidrio");
+    expect([...E2E_WALK_FAMILY.suites].sort()).toEqual(
+      ["theme-glass-routes.spec.ts", ...["1", "2", "3", "4", "5", "6", "preferences", "reduced-transparency"].map((part) => `axe-walk-${part}.spec.ts`)].sort(),
+    );
+    expect(E2E_WALK_FAMILY.support).toEqual(["support/protected-routes.ts", "support/axe-walk.ts"]);
+    const owners = Object.values(SUITES);
+    expect(owners.filter((key, i) => owners.indexOf(key) !== i && key !== E2E_WALK_FAMILY.owner)).toEqual([]);
   });
 
   it("covers every page that spends the «api» bucket on its render (PR 5g)", () => {
@@ -129,7 +164,7 @@ describe("e2e: one administrator per suite of «Gestionar datos» and the Pickli
   });
 
   it("names the same administrators as support/env.ts, which login.setup.ts signs in", () => {
-    expect([...SUITE_ADMIN_KEYS].sort()).toEqual(Object.values(SUITES).sort());
+    expect([...SUITE_ADMIN_KEYS].sort()).toEqual([...new Set(Object.values(SUITES))].sort());
     expect(Object.values(SUITES)).not.toContain("admin");
   });
 
@@ -160,6 +195,37 @@ describe("e2e: one administrator per suite of «Gestionar datos» and the Pickli
 
     it("passes a suite that signs in with its own administrator", () => {
       expect(violations({ "a.spec.ts": own, "b.spec.ts": lector }, map)).toEqual([]);
+    });
+
+    // PR 7i-2: the family, and what it does not excuse.
+    describe("the walks' family (PR 7i-2)", () => {
+      const walk = `test.use({ storageState: async ({}, provide) => provide(storageStatePath("adminMotivos")) }); import { ROUTES } from "./support/routes";`;
+      const routes = 'export const ROUTES = ["/admin-center/manage-data/event_reason"];';
+      const shared = { "a.spec.ts": "adminMotivos", "b.spec.ts": "adminMotivos" };
+      const family = { owner: "adminMotivos", suites: ["a.spec.ts", "b.spec.ts"], support: ["support/routes.ts"] };
+      const sources = { "a.spec.ts": walk, "b.spec.ts": walk, "support/routes.ts": routes };
+
+      it("passes the family's suites with their one administrator and their module of addresses", () => {
+        expect(violations(sources, shared, family)).toEqual([]);
+      });
+
+      it("fails without the family, on a suite the family does not name, and on one it names that the map does not", () => {
+        expect(violations(sources, shared)).toEqual(expect.arrayContaining(["adminMotivos is shared by a.spec.ts, b.spec.ts", "support/routes.ts opens a page that spends the «api» bucket without an administrator of its own"]));
+        expect(violations({ ...sources, "c.spec.ts": walk }, { ...shared, "c.spec.ts": "adminMotivos" }, family)).toContain("adminMotivos is shared by a.spec.ts, b.spec.ts, c.spec.ts");
+        expect(violations(sources, shared, { ...family, suites: ["a.spec.ts", "b.spec.ts", "c.spec.ts"] })).toContain("adminMotivos is shared by a.spec.ts, b.spec.ts");
+      });
+
+      it("fails when another file imports the family's addresses, from a spec or from support", () => {
+        expect(violations({ ...sources, "c.spec.ts": 'import { ROUTES } from "./support/routes";', "support/d.ts": "import { ROUTES } from './routes';" }, shared, family)).toEqual([
+          "c.spec.ts imports support/routes.ts, which only the walks of adminMotivos may",
+          "support/d.ts imports support/routes.ts, which only the walks of adminMotivos may",
+        ]);
+      });
+
+      it("fails when the family's module names an administrator or is gone", () => {
+        expect(violations({ ...sources, "support/routes.ts": `${routes} const who = "adminLector";` }, shared, family)).toEqual(["support/routes.ts names adminLector: the walks' modules sign nobody in"]);
+        expect(violations({ "a.spec.ts": walk.replace(/import.*/, ""), "b.spec.ts": walk.replace(/import.*/, "") }, shared, family)).toEqual(["support/routes.ts is the family's but not among the sources"]);
+      });
     });
 
     it("two suites with one administrator", () => {

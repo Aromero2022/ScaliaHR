@@ -7,17 +7,18 @@
 //     blobs-dir, for `playwright merge-reports` (which unpacks what it reads,
 //     so scripts/e2e-report.sh gives it a copy) and the check. Every shard must have passed
 //     its own secret scan: scripts/e2e.sh writes its marker file only then.
-//   node scripts/e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count>
+//   node scripts/e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count> [repository]
 //     every test of `playwright test --list --reporter=json` ran and passed:
 //     each test of every project but login in exactly one shard, and
 //     login.setup.ts (the project every shard runs first) in each; and, from
-//     what each blob report says it ran, the blobs are shards 1 to count, each
-//     ran a test of its own, and each file ran in one shard only, so no serial
-//     suite was split.
+//     what each blob report says it ran, the blobs are shards 1 to count and
+//     each ran the files scripts/e2e-shard-plan.mjs gives its shard and no
+//     other (PR 7i-2), so each ran tests of its own and no serial suite was split.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { blobEvents, unzipEntries } from "./e2e-accounts.mjs";
+import { repositoryPlan } from "./e2e-shard-plan.mjs";
 
 export const MARKER = "escaneo-de-secretos.txt";
 // apps/web/playwright.config.ts: the project the chromium project depends on;
@@ -110,23 +111,25 @@ function tests(report) {
  * What one shard's blob report says it ran.
  * @param {Buffer} zip the blob report
  * @param {string} label names it in an error
- * @returns {{ current: number, total: number, ended: number, files: Record<string, Set<string>> }}
- *   which shard it was of how many, how many tests ended, and per project the files of those tests
+ * @returns {{ ended: number, files: Record<string, Set<string>> }}
+ *   how many tests ended, and per project the files of those tests
  */
 export function blobShard(zip, label) {
   const entries = unzipEntries(zip).filter((entry) => entry.name.endsWith(".jsonl"));
   if (entries.length !== 1) throw new Error(`${label}: ${entries.length} event files, not 1`);
   const events = blobEvents(entries[0].data.toString("utf-8"), label);
-  const { current, total } = events[0].params.shard ?? {};
-  if (!Number.isInteger(current) || !Number.isInteger(total)) throw new Error(`${label}: its metadata names no shard: did it run with --shard?`);
+  // PR 7i-2: a shard runs the files of its plan, not Playwright's own split, which would cut that list again.
+  if (events[0].params.shard) throw new Error(`${label}: it ran with Playwright's --shard, which splits the files of its plan again`);
   const testFile = new Map();
-  const visit = (project, entry) => {
-    if (typeof entry.testId === "string") testFile.set(entry.testId, { project, file: entry.location?.file });
-    for (const child of entry.entries ?? []) visit(project, child);
+  // PR 7i-2: a test's file is the one of the suite it runs in, a project's top suite. Its own location is where
+  // test() was called, which for the walk with axe is a module its spec files share (support/axe-walk.ts).
+  const visit = (project, file, entry) => {
+    if (typeof entry.testId === "string") testFile.set(entry.testId, { project, file });
+    for (const child of entry.entries ?? []) visit(project, file, child);
   };
   for (const event of events) {
     if (event.method !== "onProject") continue;
-    for (const suite of event.params.project.suites ?? []) visit(event.params.project.name, suite);
+    for (const suite of event.params.project.suites ?? []) visit(event.params.project.name, suite.location?.file, suite);
   }
   const files = {};
   let ended = 0;
@@ -137,37 +140,38 @@ export function blobShard(zip, label) {
     (files[test.project] ??= new Set()).add(test.file);
     ended++;
   }
-  return { current, total, ended, files };
+  return { ended, files };
 }
 
 /**
- * The blob reports are shards 1 to count, each named for its shard and each
- * with a test of a project other than the setup one, and no file ran in two.
+ * The blob reports are shards 1 to the plan's count, each named for its shard
+ * (report-<n>.zip, apps/web/playwright.config.ts) and each with exactly the
+ * files of its shard in the plan outside the setup project: a shard that ran
+ * nothing of its own, a file in two shards (a serial suite split) and a file
+ * no shard ran all fail here.
  * @param {{ name: string, zip: Buffer }[]} blobs the blob reports, by file name
- * @param {number} shardCount the matrix's shard count
+ * @param {{ files: string[] }[]} plan the files of each shard (scripts/e2e-shard-plan.mjs)
  * @returns {{ files: number, ended: number }} the test files outside the setup project, and the tests that ended
  */
-export function checkBlobShards(blobs, shardCount) {
-  const shards = blobs.map(({ name, zip }) => ({ name, ...blobShard(zip, name) }));
-  const named = shards.filter((shard) => shard.name !== `report-${shard.current}.zip`);
-  if (named.length > 0) throw new Error(`${named[0].name} holds shard ${named[0].current}`);
-  const idle = shards.filter((shard) => Object.keys(shard.files).every((project) => project === SETUP_PROJECT));
-  if (idle.length > 0) throw new Error(`${idle[0].name} ran no test outside the ${SETUP_PROJECT} project`);
-  const seen = shards.map((shard) => `${shard.current}/${shard.total}`).sort();
-  const want = Array.from({ length: shardCount }, (_, i) => `${i + 1}/${shardCount}`).sort();
-  if (seen.join(",") !== want.join(",")) throw new Error(`the blob reports are shards ${seen.join(", ") || "none"}, not 1/${shardCount} to ${shardCount}/${shardCount}`);
-  const where = new Map();
-  for (const shard of shards) {
-    for (const [project, files] of Object.entries(shard.files)) {
-      if (project === SETUP_PROJECT) continue;
-      for (const file of files) where.set(`${project} › ${file}`, [...(where.get(`${project} › ${file}`) ?? []), shard.current]);
-    }
+export function checkBlobShards(blobs, plan) {
+  const names = blobs.map((blob) => blob.name).sort();
+  const want = plan.map((_, i) => `report-${i + 1}.zip`).sort();
+  if (names.join(",") !== want.join(",")) throw new Error(`the blob reports are ${names.join(", ") || "none"}, not report-1.zip to report-${plan.length}.zip`);
+  let ended = 0;
+  const problems = [];
+  for (const [i, shard] of plan.entries()) {
+    const name = `report-${i + 1}.zip`;
+    const ran = blobShard(blobs.find((blob) => blob.name === name).zip, name);
+    ended += ran.ended;
+    const files = new Set(Object.entries(ran.files).flatMap(([project, set]) => (project === SETUP_PROJECT ? [] : [...set])));
+    if (files.size === 0) problems.push(`${name} ran no test outside the ${SETUP_PROJECT} project`);
+    const missing = shard.files.filter((file) => !files.has(file));
+    const extra = [...files].filter((file) => !shard.files.includes(file)).sort();
+    if (missing.length > 0) problems.push(`${name} did not run ${missing.join(", ")}, which the plan gives shard ${i + 1}`);
+    if (extra.length > 0) problems.push(`${name} ran ${extra.join(", ")}, which the plan does not give shard ${i + 1}`);
   }
-  const split = [...where].filter(([, at]) => at.length > 1);
-  if (split.length > 0) {
-    throw new Error(`a file ran in more than one shard, so a serial suite may have been split:\n${split.map(([file, at]) => `${file}: shards ${at.sort().join(", ")}`).join("\n")}`);
-  }
-  return { files: where.size, ended: shards.reduce((sum, shard) => sum + shard.ended, 0) };
+  if (problems.length > 0) throw new Error(`the shards did not run the files of their plan:\n${problems.join("\n")}`);
+  return { files: plan.reduce((sum, shard) => sum + shard.files.length, 0), ended };
 }
 
 /**
@@ -215,12 +219,12 @@ function main() {
     return;
   }
   if (command === "check") {
-    const [listFile, mergedFile, blobsDir, count] = args;
+    const [listFile, mergedFile, blobsDir, count, root] = args;
     const shardCount = Number(count);
-    if (!blobsDir || !Number.isInteger(shardCount) || shardCount < 1) throw new Error("usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count>");
+    if (!blobsDir || !Number.isInteger(shardCount) || shardCount < 1) throw new Error("usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count> [repository]");
     const blobs = readdirSync(blobsDir).map((name) => ({ name, zip: readFileSync(path.join(blobsDir, name)) }));
-    const where = checkBlobShards(blobs, shardCount);
-    console.log(`e2e shards: the ${shardCount} blob reports are shards 1 to ${shardCount}, and each of the ${where.files} test files ran in one of them`);
+    const where = checkBlobShards(blobs, repositoryPlan(shardCount, root));
+    console.log(`e2e shards: the ${shardCount} blob reports are shards 1 to ${shardCount}, and each of the ${where.files} test files ran in the shard its plan gives it`);
     const read = (file) => JSON.parse(readFileSync(file, "utf-8"));
     const done = checkShards(read(listFile), read(mergedFile), shardCount);
     const statuses = Object.entries(done.statuses).map(([status, n]) => `${n} ${status}`).join(", ");

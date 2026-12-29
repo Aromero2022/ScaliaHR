@@ -6023,6 +6023,31 @@ file.**
   `src/components/ui/icons.LICENSE.txt`, and the same test compares them with
   the installed package's.
 
+**Update (2026-12-29, Phase 11 PR 7i-2): axe on every protected page in the
+six presets.** The user's decisions 2, 3 and 4 of 2026-12-28.
+
+- A walk with axe (`__tests__/e2e/axe-walk-*.spec.ts`, written in
+  `support/axe-walk.ts`) opens the 38 protected pages and three further states
+  of «Tema» and of its assistant, 41 states, as the administrator of D66's walk
+  (Irene Valdés), and scans each at 360, 768 and 1280 px.
+- In the six presets, each in its four modes (light, dark, and high contrast
+  in light and in dark): 2,952 scans. With «Muy grande» and with «Compacta», in
+  Clean's light mode: 246 scans. With «Reducir transparencia» under Glass, in
+  the four modes: 492 scans. 3,690 scans in all.
+- The policy is D44's: the five WCAG tags, no rule off and no element left
+  out. Before each scan the walk checks that the page is the one it names (its
+  address, its title, its h1, what its control shows), that nothing is loading,
+  that no alert is on it, and that <html> carries the stored preference and no
+  other.
+- The result on 2026-12-29: no violation in any of the 3,690 scans, so no token
+  of a preset changed. This is axe on each page as it opens; what axe returns
+  as "incomplete" does not fail, and focus, the keyboard and the zoom are
+  measured by the suites of D44, not by this walk.
+- `static/axe-walk-coverage.test.ts` fails when the walk's plan loses a page, a
+  preset, a mode, a width or a preference, and `static/axe-walk-run.test.ts`
+  runs the walk on a stand-in page and fails when a scan does not happen or a
+  check of the page is gone.
+
 ## D41 — Responsive Layout and Navigation
 
 **Decision:** one application shell for every protected page, with the
@@ -6735,6 +6760,23 @@ their e2e lands (ROADMAP). The forced MFA enrollment it also covered is in
   «—» and «•» are text and stay in it.
 - `nav-icons.tsx`, named in D41, is gone: its drawings are now in
   `components/ui/icons.tsx` (D40).
+
+**Update (2026-12-29, Phase 11 PR 7i-2): the walk with axe, and nine
+shards.**
+
+- The suite now holds the walk with axe of D40: 3,690 scans more, 5,524 in a
+  whole run. Every scan uses the tags `wcag2a`, `wcag2aa`, `wcag21a`,
+  `wcag21aa` and `wcag22aa`; `static/axe-scan-run.test.ts` fails when the
+  helper turns a rule off, leaves an element out or drops a violation.
+- Where this decision says four shards, there are nine since this PR, and a
+  shard is given whole files by `scripts/e2e-shard-plan.mjs`, from the seconds
+  each file took in CI (`__tests__/e2e/shard-timings.json`); the note at the
+  end of D72 has the detail. The user's limit is 35 minutes for the whole CI;
+  past it, shards are added.
+- The first run in nine shards put an import before the page of the audit log
+  in the same shard, and that page scrolled sideways at 360 px: the 64
+  characters of the import's hash did not wrap. The text now wraps
+  (`wrap-anywhere`), and `static/audit-log-wrap.test.ts` keeps it.
 
 ---
 
@@ -22118,6 +22160,23 @@ host (`http://host.docker.internal:54321/storage/v1/s3`, `extra_hosts` in
 against the host and port Kong forwards, and Kong forwards its published port
 (the CLI sets the Kong container's `KONG_PORT_MAPS` to `54321:8000`), so a
 request signed for `kong:8000` fails with `SignatureDoesNotMatch`.
+
+**Update (2026-12-29, Phase 11 PR 7i-2):** the e2e runs in 9 shards, not 4
+(the user's decision 2 of 2026-12-28: the whole axe walk of D40 and D44 runs
+in every pull request, the whole CI has 35 minutes, and a shard is added when
+it takes longer). Where this decision says four shards, `--shard=n/4` or
+`e2e-report.sh <dir> 4`, read 9 shards and what follows. Playwright's
+`--shard` is no longer used: it splits by the number of tests, and a file of
+the walk has few tests that each take long. `scripts/e2e-shard-plan.mjs` gives
+each shard its files from the seconds each file took
+(`apps/web/__tests__/e2e/shard-timings.json`), longest first into the
+lightest shard, and stops when the file and the specs on disk differ, so a
+new spec cannot run in no shard. Each shard's blob is `report-<n>.zip`
+(`E2E_SHARD`), and `scripts/e2e-shards.mjs check` now proves that every
+shard ran the files of its plan and no other, which is stronger than "no file
+in two shards". The rest of D72 stands: one stack per shard, the images built
+once, the login project whole in every shard, and each shard's own secret
+scan.
 
 ## D73 — A New Effective-Dated Record Carries What Its Writer May See but Not Edit, or Not See at All (SuccessFactors Job Information Style)
 

@@ -33,8 +33,12 @@ export function axeResultsFile(): string {
   return path.join(artifactsDir(), "axe", "axe-results.jsonl");
 }
 
-/** Scans the page as it is now (dialogs open included) and fails on any WCAG violation. */
-export async function expectNoWcagViolations(page: Page, scan: string): Promise<void> {
+/**
+ * Scans the page as it is now (dialogs open included) and writes the scan's record. Returns its WCAG violations, one
+ * line for each rule: none when the page passes. PR 7i-2: the walk over every page reads them, so one page's test
+ * names every combination that fails, not the first alone.
+ */
+export async function wcagViolations(page: Page, scan: string): Promise<string[]> {
   // Next.js streams the metadata of a dynamic page: after a client-side
   // navigation the <title> arrives a moment after the content. A page that
   // never gets one still fails here, by timeout.
@@ -65,6 +69,11 @@ export async function expectNoWcagViolations(page: Page, scan: string): Promise<
   };
   mkdirSync(path.dirname(axeResultsFile()), { recursive: true });
   appendFileSync(axeResultsFile(), `${JSON.stringify(entry)}\n`);
-  const message = failing.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`).join("\n");
-  expect(failing.length, `axe WCAG violations in "${scan}":\n${message}`).toBe(0);
+  return failing.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+}
+
+/** Scans the page as it is now (dialogs open included) and fails on any WCAG violation. */
+export async function expectNoWcagViolations(page: Page, scan: string): Promise<void> {
+  const failing = await wcagViolations(page, scan);
+  expect(failing.length, `axe WCAG violations in "${scan}":\n${failing.join("\n")}`).toBe(0);
 }
