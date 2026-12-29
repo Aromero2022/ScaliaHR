@@ -18,38 +18,42 @@ import { focusableIn, trapTab } from "@/lib/navigation/focus-trap";
 import { dropPendingNotice, fullNavigate } from "@/lib/navigation/full-reload";
 import { isActivePath, sidebarCookie, splitDock } from "@/lib/navigation/shell";
 import {
-  AdminIcon,
-  CloseIcon,
-  CollapseIcon,
+  AdminCenterIcon,
+  CloseMenuIcon,
+  CollapseMenuIcon,
   EmployeesIcon,
+  ExpandMenuIcon,
   HomeIcon,
   InboxIcon,
-  LmsIcon,
-  LogoutIcon,
+  LearningIcon,
   MoreIcon,
-  OrgIcon,
+  OrgChartIcon,
   PerformanceIcon,
+  PersonIcon,
+  SignOutIcon,
   SkillsIcon,
-  UserIcon,
-} from "./nav-icons";
+  type IconComponent,
+} from "@/components/ui/icons";
 
 export type ShellNavItem = { href: string; label: string; shortLabel: string };
 
-const ICONS: Record<string, (props: { active?: boolean }) => React.ReactElement> = {
+const ICONS: Record<string, IconComponent> = {
   "/dashboard": HomeIcon,
   "/inbox": InboxIcon,
   "/employees": EmployeesIcon,
-  "/profile": UserIcon,
-  "/org-chart": OrgIcon,
+  "/profile": PersonIcon,
+  "/org-chart": OrgChartIcon,
   "/performance": PerformanceIcon,
-  "/lms": LmsIcon,
+  "/lms": LearningIcon,
   "/skills-hub": SkillsIcon,
-  "/admin-center": AdminIcon,
+  "/admin-center": AdminCenterIcon,
 };
+
+const iconClass = (active: boolean) => clsx("h-5 w-5 shrink-0", active ? "text-accent-fg" : "text-fg-subtle");
 
 function NavIcon({ href, active }: { href: string; active: boolean }) {
   const Icon = ICONS[href] ?? HomeIcon;
-  return <Icon active={active} />;
+  return <Icon className={iconClass(active)} />;
 }
 
 const linkTone = (active: boolean) =>
@@ -267,7 +271,7 @@ export function SignOutButton({ iconOnly = false, tooltipSide = "right" }: { ico
           iconOnly ? "min-w-11 justify-center" : "px-3",
         )}
       >
-        <LogoutIcon />
+        <SignOutIcon className="h-5 w-5 shrink-0" />
         {iconOnly ? <span className="sr-only">Cerrar sesión</span> : <span>Cerrar sesión</span>}
       </button>
       {iconOnly && tip.tooltip("Cerrar sesión")}
@@ -290,7 +294,7 @@ function NavSignOut({ collapsed, tooltip }: { collapsed: boolean; tooltip: boole
           !collapsed && "xl:justify-start xl:px-3",
         )}
       >
-        <LogoutIcon />
+        <SignOutIcon className="h-5 w-5 shrink-0" />
         <span className={clsx("sr-only", !collapsed && "xl:not-sr-only")}>Cerrar sesión</span>
       </button>
       {tooltip && tip.tooltip("Cerrar sesión")}
@@ -382,7 +386,7 @@ export function AppNavigation({ items, initialCollapsed, frost }: { items: Shell
           aria-label={collapsed ? "Expandir menú" : "Contraer menú"}
           className="flex h-11 w-11 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg"
         >
-          <CollapseIcon collapsed={collapsed} />
+          {collapsed ? <ExpandMenuIcon className={iconClass(false)} /> : <CollapseMenuIcon className={iconClass(false)} />}
         </button>
       </div>
       {/* D44: with large text the list can be taller than the window; from md it scrolls in its
@@ -406,7 +410,7 @@ export function AppNavigation({ items, initialCollapsed, frost }: { items: Shell
               onClick={() => setOpen(true)}
               className={dockItemClass(moreActive)}
             >
-              <MoreIcon active={moreActive} />
+              <MoreIcon className={iconClass(moreActive)} />
               <span>Más</span>
             </button>
           </li>
@@ -469,7 +473,7 @@ export function MoreDialog({ id, items, onClose }: { id: string; items: ShellNav
             onClick={onClose}
             className="flex h-11 w-11 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg"
           >
-            <CloseIcon />
+            <CloseMenuIcon className={iconClass(false)} />
             <span className="sr-only">Cerrar</span>
           </button>
         </div>

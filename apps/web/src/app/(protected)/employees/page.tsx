@@ -6,12 +6,13 @@ import { redirect } from "next/navigation";
 import SearchInput from "@/components/search-input";
 import AccessDenied from "@/components/access-denied";
 import { can } from "@/lib/authz/can";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { safeError } from "@/lib/errors/safe-error";
 import { ilikeAnyOf } from "@/lib/postgrest/filters";
 import { EmployeeListParams } from "@/lib/validations/employees";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { PageLoadError } from "@/components/ui/load-error";
+import { BackIcon, ForwardIcon } from "@/components/ui/icons";
 import { messages } from "@/lib/i18n/es-MX";
 import { EmployeesTable, type EmployeeListRow } from "./employees-table";
 
@@ -180,11 +181,12 @@ export default async function EmployeesPage({
                 <PaginationLink
                   page={page - 1}
                   search={search}
-                  label={t.previous}
-                />
+                >
+                  <PreviousPage />
+                </PaginationLink>
               ) : (
                 <span className="inline-flex min-h-11 items-center rounded-lg px-3 text-xs text-fg-subtle">
-                  {t.previous}
+                  <PreviousPage />
                 </span>
               )}
               <span className="rounded-lg px-3 py-1.5 text-xs text-fg-muted">
@@ -194,11 +196,12 @@ export default async function EmployeesPage({
                 <PaginationLink
                   page={page + 1}
                   search={search}
-                  label={t.next}
-                />
+                >
+                  <NextPage />
+                </PaginationLink>
               ) : (
                 <span className="inline-flex min-h-11 items-center rounded-lg px-3 text-xs text-fg-subtle">
-                  {t.next}
+                  <NextPage />
                 </span>
               )}
             </div>
@@ -209,14 +212,32 @@ export default async function EmployeesPage({
   );
 }
 
+function PreviousPage() {
+  return (
+    <>
+      <BackIcon className="mr-1 h-3 w-3" />
+      {t.previous}
+    </>
+  );
+}
+
+function NextPage() {
+  return (
+    <>
+      {t.next}
+      <ForwardIcon className="ml-1 h-3 w-3" />
+    </>
+  );
+}
+
 function PaginationLink({
   page,
   search,
-  label,
+  children,
 }: {
   page: number;
   search: string;
-  label: string;
+  children: ReactNode;
 }) {
   const params = new URLSearchParams();
   if (search) params.set("q", search);
@@ -224,13 +245,13 @@ function PaginationLink({
   const href = `/employees${params.toString() ? `?${params.toString()}` : ""}`;
 
   // D59 (PR 7): a full load, not the client router. Next 15.5's router, going to this same route with another query,
-  // sometimes never commits (on main: «Siguiente →» 5 of 10; PR 6b's «Quitar filtro» in the inbox the same way).
+  // sometimes never commits (on main: «Siguiente» 5 of 10; PR 6b's «Quitar filtro» in the inbox the same way).
   return (
     <a
       href={href}
       className="inline-flex min-h-11 items-center rounded-lg border border-control px-3 text-xs text-fg-muted transition hover:border-accent hover:text-fg"
     >
-      {label}
+      {children}
     </a>
   );
 }

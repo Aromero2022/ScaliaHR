@@ -10,6 +10,7 @@ import { ARCO_COLUMNS, arcoRow } from "@/lib/arco/rows";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { PageLoadError } from "@/components/ui/load-error";
+import { BackIcon, ForwardIcon } from "@/components/ui/icons";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
@@ -62,14 +63,14 @@ export default async function ArcoPage({
       <ToolPageHeader tool={tool} />
       <ArcoPanel requests={rows} />
       {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
-          Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}
+          Next 15.5's router sometimes never commits (on main, /employees' «Siguiente» 5 of 10). */}
       {pages > 1 && (
         <div data-glass-strip className="flex items-center justify-between text-sm text-fg-muted">
-          {page > 1 ? <a href={`/admin-center/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</a> : <span />}
+          {page > 1 ? <a href={`/admin-center/arco?page=${page - 1}`} className="inline-flex items-center hover:text-fg"><BackIcon className="mr-1 h-3.5 w-3.5" />Anteriores</a> : <span />}
           <span>
             {page} / {pages}
           </span>
-          {page < pages ? <a href={`/admin-center/arco?page=${page + 1}`} className="hover:text-fg">Siguientes →</a> : <span />}
+          {page < pages ? <a href={`/admin-center/arco?page=${page + 1}`} className="inline-flex items-center hover:text-fg">Siguientes<ForwardIcon className="ml-1 h-3.5 w-3.5" /></a> : <span />}
         </div>
       )}
     </div>

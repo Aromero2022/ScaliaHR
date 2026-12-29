@@ -4,6 +4,7 @@ import { isModuleRouteBlocked } from "@/lib/tenant/module-guards";
 import { can } from "@/lib/authz/can";
 import { redirect } from "next/navigation";
 import AccessDenied from "@/components/access-denied";
+import { NewWindowIcon } from "@/components/ui/icons";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/current-user";
 
@@ -46,19 +47,7 @@ export default async function LmsPage() {
           prefetch={false}
           className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-hover"
         >
-          <svg
-            className="h-5 w-5"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={1.5}
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"
-            />
-          </svg>
+          <NewWindowIcon className="h-5 w-5" />
           Abrir Moodle
         </Link>
       </div>

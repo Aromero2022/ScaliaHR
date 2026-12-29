@@ -8,6 +8,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { loadRequest, requestView } from "@/lib/workflows/inbox";
 import { PageLoadError } from "@/components/ui/load-error";
+import { BackIcon } from "@/components/ui/icons";
 import RequestActions from "./request-actions";
 
 const t = messages.inbox;
@@ -42,7 +43,7 @@ export default async function InboxRequestPage({ params }: { params: Promise<{ r
   return (
     <div className="space-y-section">
       <Link href="/inbox" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
-        <span aria-hidden="true">←&nbsp;</span>
+        <BackIcon className="mr-1 h-3.5 w-3.5" />
         {t.back}
       </Link>
       <RequestActions key={request.id} initial={requestView(request, timeZone)} />

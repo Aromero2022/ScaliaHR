@@ -5,6 +5,7 @@ import { actFromHome } from "@/app/(protected)/inbox/actions";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextareaField } from "@/components/ui/field";
+import { ExpandIcon } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
 import { messages } from "@/lib/i18n/es-MX";
 import {
@@ -190,17 +191,7 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
                     <span className="wrap-anywhere">
                       {truncated ? t.groupAtLeast(group.label, group.count) : t.group(group.label, group.count)}
                     </span>
-                    <svg
-                      aria-hidden="true"
-                      focusable="false"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      className={`h-5 w-5 shrink-0 text-fg-muted motion-safe:transition-transform ${isOpen ? "rotate-180" : ""}`}
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
-                    </svg>
+                    <ExpandIcon className={`h-5 w-5 shrink-0 text-fg-muted motion-safe:transition-transform ${isOpen ? "rotate-180" : ""}`} />
                   </button>
                 </h3>
                 {group.module && <p className="text-xs text-fg-subtle">{group.module}</p>}

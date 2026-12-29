@@ -15,7 +15,7 @@
 » siguiente elemento
   heading, Roles de Permiso (5), level 2
 » siguiente elemento
-  button, + Nuevo Rol
+  button, Nuevo Rol
 » siguiente elemento
   list
 » siguiente elemento
@@ -359,7 +359,7 @@
 » siguiente elemento
   button, Desactivar: Owner
 » Enter
-  button, + Nuevo Rol
+  button, Nuevo Rol
   heading, Nuevo rol, level 2
 » Enter: modo de foco en el campo
   checkbox, Ver la compensación (sensible), not checked
@@ -373,4 +373,4 @@
   (nada)
 » Enter
   button, Cancelar
-  button, + Nuevo Rol
+  button, Nuevo Rol

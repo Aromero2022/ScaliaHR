@@ -40,7 +40,7 @@ const TARGETS: readonly Target[] = [
     path: "/employees",
     account: "empleada",
     variants: CLEAN_VARIANTS,
-    stops: (view) => [...shellStops(view, false), 'searchbox "Buscar empleados"', ...(view.width === 768 ? ['region "Empleados"'] : []), 'link "Siguiente →"'],
+    stops: (view) => [...shellStops(view, false), 'searchbox "Buscar empleados"', ...(view.width === 768 ? ['region "Empleados"'] : []), 'link "Siguiente"'],
   },
   { path: "/profile", account: "empleada", variants: CLEAN_VARIANTS, stops: (view) => [...shellStops(view, false), 'link "Elegir qué avisos recibir"', 'link "Apariencia"', 'link "Cambiar contraseña"'] },
 ];

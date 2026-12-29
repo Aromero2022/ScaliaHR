@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackIcon } from "@/components/ui/icons";
 import { messages } from "@/lib/i18n/es-MX";
 import type { AdminToolView } from "@/lib/admin-center/tools";
 
@@ -7,7 +8,7 @@ export function ToolPageHeader({ tool }: { tool: Pick<AdminToolView, "name" | "d
   return (
     <>
       <Link href="/admin-center" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
-        <span aria-hidden="true">←&nbsp;</span>
+        <BackIcon className="mr-1 h-3.5 w-3.5" />
         {messages.adminCenter.hub.back}
       </Link>
       <div data-glass-strip>

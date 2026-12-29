@@ -163,7 +163,7 @@ for (const variant of GLASS_VARIANTS) test.describe(`la capa de vidrio de Glass,
     await setMode(page, themed, LIGHT);
     await setBackdrop(page, await black());
     const shipped = await textContrast(page, "control");
-    // The search field and the table's «Siguiente →», at least.
+    // The search field and the table's «Siguiente», at least.
     expect(shipped.borders, "boundaries measured").toBeGreaterThanOrEqual(2);
     expect(shipped.misses).toEqual([]);
     await page.evaluate(() => document.documentElement.style.setProperty("--theme-control", "#a9b8ca"));

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PreferencesForm } from "@/components/notifications/preferences-form";
 import { PageLoadError } from "@/components/ui/load-error";
+import { BackIcon } from "@/components/ui/icons";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
@@ -30,7 +31,7 @@ export default async function NotificationPreferencesPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-section">
       <Link href="/profile" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
-        <span aria-hidden="true">←&nbsp;</span>
+        <BackIcon className="mr-1 h-3.5 w-3.5" />
         {t.back}
       </Link>
       <div data-glass-strip>

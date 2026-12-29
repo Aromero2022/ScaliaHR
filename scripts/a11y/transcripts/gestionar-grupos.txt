@@ -15,7 +15,7 @@
 » siguiente elemento
   heading, Grupos de permiso (5), level 2
 » siguiente elemento
-  button, + Nuevo grupo
+  button, Nuevo grupo
 » siguiente elemento
   list
 » siguiente elemento
@@ -89,7 +89,7 @@
 » siguiente elemento
   «Todos los empleados» lo mantiene el sistema: no se edita ni se desactiva.
 » Enter
-  button, + Nuevo grupo
+  button, Nuevo grupo
   heading, Nuevo grupo, level 2
 » Enter: modo de foco en el campo
   radio, Estático · Eliges a las personas una por una., checked, position 1, set size 2
@@ -105,4 +105,4 @@
   polite: 5 personas cumplen los criterios.
 » Enter
   button, Cancelar
-  button, + Nuevo grupo
+  button, Nuevo grupo

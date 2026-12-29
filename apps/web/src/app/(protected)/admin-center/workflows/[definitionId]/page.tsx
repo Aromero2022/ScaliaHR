@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { PageLoadError } from "@/components/ui/load-error";
+import { BackIcon } from "@/components/ui/icons";
 import { WorkflowEditor } from "@/components/workflows/workflow-editor";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
@@ -43,7 +44,7 @@ export default async function WorkflowVersionPage({ params }: { params: Promise<
   return (
     <div className="mx-auto max-w-4xl space-y-section">
       <Link href="/admin-center/workflows" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
-        <span aria-hidden="true">←&nbsp;</span>
+        <BackIcon className="mr-1 h-3.5 w-3.5" />
         {t.listBack}
       </Link>
       {/* A new editor per version and per read: what it shows starts from what this page read. */}

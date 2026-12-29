@@ -5930,6 +5930,43 @@ tokens.**
   any other. A control whose own padding follows the density keeps its 44 px
   with `min-h-11`, and the same test asks for it.
 
+---
+
+**Update (2026-12-28, Phase 11 PR 7i-1): one icon set, Lucide, behind one
+file.**
+
+- `src/components/ui/icons.tsx` is the only file that imports `lucide-react`
+  (1.96.0, an exact version). The rest of the app imports a name that says what
+  the icon means: `CloseIcon`, `BackIcon`, `OrgChartIcon`. The day the company
+  has its own icons, that file changes and nothing else does.
+- One import per icon (`lucide-react/icons/<name>`), never the package: the
+  initial JavaScript of the 41 pages behind the login (the 38 of the walk, the
+  two of MFA and `/password-change`) grows between 2.3 and 3.9 kB (gzip), and
+  the other 7 do not grow. The budget of D51 is 30 kB. `"use client"` in that
+  file was measured too and is not there: the average rose to 3.1 kB and the
+  largest to 4.0.
+- An icon takes the text's color (`currentColor`), so its color is a token of
+  this decision, in every preset and mode. No company recolors its icons beyond
+  the theme's color (decision of 2026-12-28). It has no size of its own: the
+  caller gives it with a class.
+- Every icon is `aria-hidden`: the name is always in the text. A control with no
+  visible text exists only in the eleven of 2026-12-28 (ROADMAP, «Decisiones del
+  usuario (2026-12-28, PR 7i)»); any new one has text.
+- Characters used as icons (`←`, `→`, `✕`, `+`, `✓`, `▾`) are gone. Those that
+  were inside a name went with it: «← Anterior» is now «Anterior», for the
+  screen reader too. Those that are text stay: `/`, `*`, `·`, `⌘K`, the arrow
+  between two dates and the `?` of a vacant position.
+- `static/icons.test.ts` fails with an `<svg>` outside the chart, with
+  `lucide-react` outside that file, with an import of the whole package, with a
+  second icon package, with a version that is not exact, and with a character
+  used as an icon, in the code or in the stylesheet, that its list does not
+  explain.
+- The 36 drawings it replaces were written by hand in each component; 31 of
+  their 35 paths were Heroicons' (MIT), which nobody had recorded. They are gone.
+  Lucide is ISC, and MIT for the icons that come from Feather; both texts are in
+  `src/components/ui/icons.LICENSE.txt`, and the same test compares them with
+  the installed package's.
+
 ## D41 — Responsive Layout and Navigation
 
 **Decision:** one application shell for every protected page, with the
@@ -6623,6 +6660,25 @@ their e2e lands (ROADMAP). The forced MFA enrollment it also covered is in
   `ec_job_information`; PostgREST answers PGRST200 and the page shows the empty
   state. Deciding where those two fields come from is a change of its own. Fixed
   in D45.
+
+**Update (2026-12-28, Phase 11 PR 7i-1): the controls that only show an icon.**
+
+- `e2e/icon-controls.spec.ts` finds them by what they paint, not by a list of
+  selectors: any button or link with an icon and no visible text, in the
+  navigation at 768 and 1280 px (open and collapsed), in the header, «Más», ⌘K,
+  the favorites' star and a message at 360 px, and in the two dialogs of ARCO.
+  The exact set of names must match, so a new control without text fails it.
+- axe runs on each of those states in Clean's light mode, with the policy above:
+  no rule off and no element left out. The focus ring is measured on each
+  control in Clean's four modes and, with a navy header, in light and dark.
+- Two controls told whether they were open only with the way their icon points:
+  the employee's history and a person's row in «Habilidades» of the team. They
+  now carry `aria-expanded`.
+- `color-contrast` came back "incomplete" on glyphs with no text («—», «✓»,
+  «•»). The check mark is now an icon, so that one is no longer in the list;
+  «—» and «•» are text and stay in it.
+- `nav-icons.tsx`, named in D41, is gone: its drawings are now in
+  `components/ui/icons.tsx` (D40).
 
 ---
 

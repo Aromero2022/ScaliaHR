@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { CloseIcon } from "@/components/ui/icons";
 import { messages } from "@/lib/i18n/es-MX";
 
 // D43: every modal is the native <dialog> opened with showModal(). The browser
@@ -134,9 +135,7 @@ export function Dialog({
                 disabled={busy}
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <svg aria-hidden="true" focusable="false" className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-                </svg>
+                <CloseIcon className="h-5 w-5" />
                 <span className="sr-only">{messages.common.close}</span>
               </button>
             )}

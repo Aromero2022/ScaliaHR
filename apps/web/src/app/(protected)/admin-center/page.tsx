@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { messages } from "@/lib/i18n/es-MX";
 import { StatCard, type StatTone } from "@/components/ui/stat-card";
 import { LoadError } from "@/components/ui/load-error";
+import { GroupsIcon, PermissionsIcon, PersonIcon, RolesIcon, type IconComponent } from "@/components/ui/icons";
 import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
 import { AdminHub } from "@/components/admin-center/admin-hub";
 import { usableAdminTools } from "@/lib/admin-center/access";
@@ -30,7 +31,7 @@ export const metadata: Metadata = { title: `${t.heading} · ${messages.app.name}
 interface Stat {
   label: string;
   value: number | string;
-  icon: "shield" | "users" | "key" | "person";
+  icon: IconComponent;
   tone: StatTone;
 }
 
@@ -83,10 +84,10 @@ async function Summary() {
     firstError(rolesRes.error, groupsRes.error, permsRes.error, usersRes.error),
   );
   const stats: Stat[] = [
-    { label: t.stats.roles, value: rolesRes.count ?? 0, icon: "shield", tone: "accent" },
-    { label: t.stats.groups, value: groupsRes.count ?? 0, icon: "users", tone: "success" },
-    { label: t.stats.permissions, value: permsRes.count ?? 0, icon: "key", tone: "warning" },
-    { label: t.stats.users, value: usersRes.count ?? 0, icon: "person", tone: "info" },
+    { label: t.stats.roles, value: rolesRes.count ?? 0, icon: RolesIcon, tone: "accent" },
+    { label: t.stats.groups, value: groupsRes.count ?? 0, icon: GroupsIcon, tone: "success" },
+    { label: t.stats.permissions, value: permsRes.count ?? 0, icon: PermissionsIcon, tone: "warning" },
+    { label: t.stats.users, value: usersRes.count ?? 0, icon: PersonIcon, tone: "info" },
   ];
 
   return (
@@ -99,49 +100,10 @@ async function Summary() {
       ) : (
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4">
           {stats.map((s) => (
-            <StatCard key={s.label} label={s.label} value={s.value} tone={s.tone} icon={<StatIcon name={s.icon} />} />
+            <StatCard key={s.label} label={s.label} value={s.value} tone={s.tone} icon={<s.icon className="h-5 w-5" />} />
           ))}
         </div>
       )}
     </section>
-  );
-}
-
-function StatIcon({ name }: { name: Stat["icon"] }) {
-  if (name === "shield") return <ShieldSvg />;
-  if (name === "users") return <OrgSvg />;
-  if (name === "key") return <KeySvg />;
-  return <PersonSvg />;
-}
-
-function ShieldSvg() {
-  return (
-    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-    </svg>
-  );
-}
-
-function KeySvg() {
-  return (
-    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
-    </svg>
-  );
-}
-
-function PersonSvg() {
-  return (
-    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-    </svg>
-  );
-}
-
-function OrgSvg() {
-  return (
-    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
-    </svg>
   );
 }

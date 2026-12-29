@@ -5,6 +5,7 @@ import { createArcoRequest, processArcoRequest, exportUserData } from "./actions
 import PersonSearch from "@/components/person-search";
 import { messages } from "@/lib/i18n/es-MX";
 import { Badge } from "@/components/ui/badge";
+import { CloseIcon, DetailIcon } from "@/components/ui/icons";
 import { StatCard } from "@/components/ui/stat-card";
 import type { ArcoRow } from "@/lib/arco/rows";
 
@@ -210,7 +211,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
               onClick={() => setShowCreate(false)}
               className="flex h-11 w-11 items-center justify-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg"
             >
-              <span aria-hidden="true">✕</span>
+              <CloseIcon className="h-4 w-4" />
               <span className="sr-only">{messages.common.close}</span>
             </button>
           </div>
@@ -288,7 +289,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
                 onClick={() => setSelectedRequest(null)}
                 className="flex h-11 w-11 items-center justify-center rounded-lg text-fg-subtle hover:bg-surface-hover hover:text-fg"
               >
-                <span aria-hidden="true">✕</span>
+                <CloseIcon className="h-4 w-4" />
                 <span className="sr-only">{messages.common.close}</span>
               </button>
             </div>
@@ -405,20 +406,7 @@ function RequestCard({
           {t.card.requester} {request.requesterName} · {t.card.due} {request.dueLabel}
         </p>
       </div>
-      <svg
-        aria-hidden="true"
-        className="ml-3 h-4 w-4 shrink-0 text-fg-subtle"
-        fill="none"
-        viewBox="0 0 24 24"
-        strokeWidth={2}
-        stroke="currentColor"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M8.25 4.5l7.5 7.5-7.5 7.5"
-        />
-      </svg>
+      <DetailIcon className="ml-3 h-4 w-4 shrink-0 text-fg-subtle" />
     </button>
   );
 }

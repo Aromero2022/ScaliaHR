@@ -12,6 +12,7 @@ import { requireAuth } from "@/lib/supabase/claims";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { loadWorkflowList, type WorkflowSummary } from "@/lib/workflows/config";
 import { BADGE_TONES, badgeTone } from "@/components/ui/badge";
+import { BackIcon } from "@/components/ui/icons";
 import { createWorkflow } from "./actions";
 
 // D59 (Phase 10, PR 6): the tenant's workflows, one row per code with its
@@ -67,7 +68,7 @@ export default async function WorkflowsPage() {
   return (
     <div className="space-y-section">
       <Link href="/admin-center" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
-        <span aria-hidden="true">←&nbsp;</span>
+        <BackIcon className="mr-1 h-3.5 w-3.5" />
         {t.adminBack}
       </Link>
       <div data-glass-strip className="flex flex-wrap items-start justify-between gap-4">

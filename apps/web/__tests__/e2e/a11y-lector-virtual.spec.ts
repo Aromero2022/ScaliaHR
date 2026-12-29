@@ -183,7 +183,7 @@ test.describe("lector virtual: empleados", () => {
       expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
       expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Empleados, level 1"]);
       let mark = reader.mark();
-      await reader.nextUntil(/^link, Siguiente/, 1500);
+      await reader.nextUntil(/^link, Siguiente$/, 1500);
       let said = reader.saidSince(mark);
       expect(said).toContain("table, Empleados");
       for (const header of ["Empleado", "Puesto", "Departamento", "Número de empleado", "Estado", "Acciones"]) expect(said).toContain(`columnheader, ${header}`);
@@ -197,7 +197,7 @@ test.describe("lector virtual: empleados", () => {
       await reader.start("/employees?page=2");
       await reader.perform("moveToNextMain", "siguiente región: principal");
       mark = reader.mark();
-      await reader.nextUntil(/^link, ← Anterior$/, 1500);
+      await reader.nextUntil(/^link, Anterior$/, 1500);
       expect(reader.saidSince(mark).some((p) => /^Mostrando 21–\d+ de \d+$/.test(p))).toBe(true);
 
       expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, Empleados, level 1"]);
@@ -291,7 +291,7 @@ test.describe("lector virtual: administración", () => {
       expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
       expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Permisos por rol, level 1"]);
       expect(await reader.nextUntil(/^heading, Roles de Permiso/)).toMatch(/^heading, Roles de Permiso \(\d+\), level 2$/);
-      expect(await reader.nextUntil(/^button, \+ Nuevo Rol/)).toBe("button, + Nuevo Rol");
+      expect(await reader.nextUntil(/^button, Nuevo Rol/)).toBe("button, Nuevo Rol");
 
       // Each role is a disclosure named by its content: name, badge, description and counts, collapsed.
       const owner = await reader.nextUntil(/^button, Owner /);
@@ -311,7 +311,7 @@ test.describe("lector virtual: administración", () => {
       expect(controls(opened).filter((p) => /^button, (Editar|Copiar|Desactivar): Owner$/.test(p))).toHaveLength(3);
 
       // The editor: its heading takes the focus; the warning of a change a safeguard would refuse is said once.
-      await main.getByRole("button", { name: "+ Nuevo Rol" }).focus();
+      await main.getByRole("button", { name: "Nuevo Rol", exact: true }).focus();
       expect(await reader.press("Enter")).toContain("heading, Nuevo rol, level 2");
       const compensation = main.getByRole("checkbox", { name: /^Ver la compensación/ });
       // The checkbox, by its label with «sensible», unchecked; Space checks it.
@@ -327,9 +327,9 @@ test.describe("lector virtual: administración", () => {
       expect(live.filter((p) => p.includes(warning)), "the warning, said once").toHaveLength(1);
       await shot(page, "gestionar-roles-aviso");
 
-      // Cancel: back to the list, on «+ Nuevo Rol».
+      // Cancel: back to the list, on «Nuevo Rol».
       await main.getByRole("button", { name: "Cancelar" }).focus();
-      expect(await reader.press("Enter")).toContain("button, + Nuevo Rol");
+      expect(await reader.press("Enter")).toContain("button, Nuevo Rol");
       saidOnce(reader, warning);
     });
   });
@@ -340,7 +340,7 @@ test.describe("lector virtual: administración", () => {
       expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
       expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Grupos de permiso, level 1"]);
       expect(await reader.nextUntil(/^heading, Grupos de permiso \(/)).toMatch(/^heading, Grupos de permiso \(\d+\), level 2$/);
-      expect(await reader.nextUntil(/^button, \+ Nuevo grupo/)).toBe("button, + Nuevo grupo");
+      expect(await reader.nextUntil(/^button, Nuevo grupo/)).toBe("button, Nuevo grupo");
 
       // Each group is a disclosure named by its content: name, kind, badge, description and members, collapsed.
       const all = await reader.nextUntil(/^button, All Employees /);
@@ -353,7 +353,7 @@ test.describe("lector virtual: administración", () => {
       expect(controls(reader.saidSince(mark)).filter((p) => /^button, (Editar|Copiar|Desactivar): All Employees$/.test(p))).toHaveLength(0);
 
       // The editor: its heading takes the focus; the kind is a radio group; the preview's count is said once.
-      await main.getByRole("button", { name: "+ Nuevo grupo" }).focus();
+      await main.getByRole("button", { name: "Nuevo grupo", exact: true }).focus();
       expect(await reader.press("Enter")).toContain("heading, Nuevo grupo, level 2");
       const dynamic = main.getByRole("radio", { name: /^Dinámico/ });
       expect((await reader.focusMode(main.getByRole("radio", { name: /^Estático/ }))).join(" ")).toMatch(
@@ -374,9 +374,9 @@ test.describe("lector virtual: administración", () => {
       expect(counted.filter((p) => p === "polite: 5 personas cumplen los criterios."), "the count, said once").toHaveLength(1);
       await shot(page, "gestionar-grupos-vista-previa");
 
-      // Cancel: back to the list, on «+ Nuevo grupo».
+      // Cancel: back to the list, on «Nuevo grupo».
       await main.getByRole("button", { name: "Cancelar" }).focus();
-      expect(await reader.press("Enter")).toContain("button, + Nuevo grupo");
+      expect(await reader.press("Enter")).toContain("button, Nuevo grupo");
     });
   });
 
