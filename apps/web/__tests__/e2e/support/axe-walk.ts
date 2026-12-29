@@ -88,8 +88,8 @@ interface State {
   shows?: (page: Page) => Locator;
 }
 
-/** The attribute each stored preference shows on <html>. */
-const PREFERENCE_ATTRIBUTES = [...FONT_AND_DENSITY, REDUCED_TRANSPARENCY].map((preference) => preference.attribute[0]);
+/** The attribute each stored preference shows on <html> (lib/preferences/display.ts): the walk's own and reduced motion, which it never stores. */
+const PREFERENCE_ATTRIBUTES = [...[...FONT_AND_DENSITY, REDUCED_TRANSPARENCY].map((preference) => preference.attribute[0]), "data-motion"];
 
 /** The page is the one the scan names, whole: its address, title and h1, its own piece, the preference and no other, nothing loading and no read of it failed. */
 async function expectRightPage(page: Page, state: State, look: Look, scan: string): Promise<void> {

@@ -1,8 +1,10 @@
 import { ROUTES } from "../e2e/support/protected-routes";
 
 /**
- * D40, D44 (PR 7i-2): the user's decisions 2, 3 and 4 of 2026-12-28, written out. Nothing here is read from the walk:
- * axe-walk-coverage.test.ts compares the walk's plan with it, and axe-walk-run.test.ts what the walk does on a page.
+ * D40, D44 (PR 7i-2): the user's decisions 2, 3 and 4 of 2026-12-28. The widths, presets, modes and preferences are
+ * written out here; the pages are ROUTES's (support/protected-routes.ts), and the tests pin their count (41 states,
+ * 3,690 scans). axe-walk-coverage.test.ts compares the walk's plan with this list, and axe-walk-run.test.ts what the
+ * walk does on a page.
  */
 export const WIDTHS_DECIDED = [360, 768, 1280];
 export const PRESETS_DECIDED = ["clean", "glass", "soft", "midnight", "editorial", "bento"];

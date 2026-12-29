@@ -123,9 +123,9 @@ export const E2E_ACCOUNTS = {
   // (D63, G4).
   adminTema: { email: `admin-tema@${E2E_EMAIL_DOMAIN}`, userId: employee(37), appRole: "employee", totp: true },
   // D18 (PR 7f-3): the walk over every protected page with Glass's three variants (theme-glass-routes.spec.ts), which
-  // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite and
-  // is no other suite's account. PR 7i-2: she is also the administrator of the walk with axe (axe-walk-*.spec.ts),
-  // the one administrator more than one suite has (E2E_WALK_FAMILY).
+  // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite.
+  // Since PR 7i-2 she is also the account of the walk with axe (axe-walk-*.spec.ts), the only administrator more
+  // than one suite signs in with (E2E_WALK_FAMILY).
   adminVidrio: { email: `admin-vidrio@${E2E_EMAIL_DOMAIN}`, userId: employee(38), appRole: "hr_admin", totp: true, adminGroup: true },
   // D18 (PR 7g-3): the assistant of «Tema» (theme-wizard.spec.ts) and its timed run, which spend the reader's «api»
   // bucket on every render. Nicolás Bravo (e39) was added to seed.sql for this suite and is no other suite's account.
@@ -846,8 +846,8 @@ async function cleanupObjectConfig(db) {
  * stopped half way is undone by switching each licensed module back on. Runs
  * as postgres: the guard still checks the license and the dependencies. Its
  * audit entries stay, as every audit entry does.
- * D18 (PR 7f-3): the walk with Glass licenses «Aprendizaje» while it measures
- * its page and takes the license back; a run that stopped half way is undone
+ * D18 (PR 7f-3): the walk with Glass, and since PR 7i-2 the walk with axe,
+ * licenses «Aprendizaje» while it measures its page and takes the license back; a run that stopped half way is undone
  * here, before the rest.
  */
 async function cleanupModules(db) {
