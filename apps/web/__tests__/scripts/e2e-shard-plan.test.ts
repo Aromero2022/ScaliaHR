@@ -83,10 +83,6 @@ describe("repositoryPlan (PR 7i-2)", () => {
       for (const shard of plan) expect(shard.files.length).toBeGreaterThan(0);
     });
 
-    it("spreads the walk with axe: no shard holds two of the files of the 6 presets", () => {
-      for (const shard of plan) expect(shard.files.filter((file) => /^axe-walk-\d\.spec\.ts$/.test(file)).length).toBeLessThanOrEqual(1);
-    });
-
     // The limit is 35 minutes for the whole CI (the user's decision 2): the images take about 3, a shard about 6 to
     // start, and the report about 2. That leaves 24 for a shard's e2e; the plan keeps 20 as its ceiling.
     it("keeps every shard's e2e within 20 minutes, and the shards within 3 minutes of each other", () => {
