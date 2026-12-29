@@ -15,6 +15,19 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+      # A major is outside minor-and-patch, and without a group each package
+      # would get a pull request of its own. These two families only work as a
+      # set (the plugin's peer range pins the parser's major; @supabase/ssr's
+      # pins supabase-js's), so their majors travel together. `update-types`
+      # keeps minors and patches in minor-and-patch: Dependabot gives a
+      # dependency to the group without patterns unless the update types of the
+      # two groups do not overlap.
+      typescript-eslint-major:
+        patterns: ["@typescript-eslint/*", "typescript-eslint"]
+        update-types: ["major"]
+      supabase-major:
+        patterns: ["@supabase/*"]
+        update-types: ["major"]
     ignore:
       # pg-boss's tables are created by migration D17 for this exact version and
       # nobody runs its DDL at runtime: an upgrade needs a new migration.
