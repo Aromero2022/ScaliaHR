@@ -73,7 +73,8 @@ export default async function AuditLogPage() {
                     </span>
                     <span className="text-xs text-fg-subtle">{formatInstant(a.created_at, timeZone)}</span>
                   </div>
-                  <p className="mt-1 text-sm text-fg-muted">
+                  {/* PR 7i-2: an id with no space in it (the 64 characters of an import's hash) wraps too, at 360 px. */}
+                  <p className="mt-1 text-sm text-fg-muted wrap-anywhere">
                     {a.actor_kind === "platform" ? t.platform : usr ? `${usr.first_name} ${usr.last_name}` : t.system}
                     {a.entity ? ` — ${a.entity}` : ""}
                     {a.entity_id ? ` (${a.entity_id})` : ""}
