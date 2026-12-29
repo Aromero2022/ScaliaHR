@@ -57,13 +57,32 @@ describe("the e2e runs in shards, a job each (D72)", () => {
     expect(header("e2e")).toMatch(/\n {4}needs: images\n/);
   });
 
-  it("runs its shard of the whole suite, with axe, zoom and screenshots, writing a blob report", () => {
+  // PR 7i-2 (the user's decision 2 of 2026-12-28): 9 shards.
+  it("has the 9 shards of the user's decision", () => {
+    expect(SHARDS()).toHaveLength(9);
+  });
+
+  it("runs the files of its shard's plan, with axe, zoom and screenshots, writing a blob report named for its shard", () => {
     const e2e = step("e2e", "e2e with axe, zoom and screenshots (D44)");
-    expect(e2e).toContain("run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n");
-    expect(e2e).toMatch(/\n {8}env:\n {10}E2E_BLOB_REPORT: "1"\n/);
-    // No --grep, --project, --last-failed or test filter: every shard takes its part of the whole list.
-    expect(e2e).not.toMatch(/--(grep|project|last-failed|only-changed)|\.spec\.ts/);
+    // PR 7i-2: the plan's files for this shard, by the seconds each took; no plan or an empty one stops the step.
+    expect(e2e).toContain(
+      [
+        "        run: |",
+        '          files="$(node scripts/e2e-shard-plan.mjs files "$E2E_SHARD" ${{ strategy.job-total }})"',
+        '          [ -n "$files" ] || { echo "::error::the plan gave this shard no file"; exit 1; }',
+        "          # Unquoted on purpose: one argument per file.",
+        "          npm run e2e -- $files",
+        "        env:",
+        '          E2E_BLOB_REPORT: "1"',
+        "          E2E_SHARD: ${{ matrix.shard }}",
+        "",
+      ].join("\n"),
+    );
+    // No --shard (Playwright's own split, by test count), --grep, --project, --last-failed or a file named here: the plan alone says what a shard runs.
+    expect(e2e).not.toMatch(/--(shard|grep|project|last-failed|only-changed)|\.spec\.ts/);
+    expect(e2e).not.toMatch(/\|\| true|continue-on-error/);
     expect(CONFIG).toContain('process.env.E2E_BLOB_REPORT === "1"');
+    expect(CONFIG).toContain("fileName: `report-${shard}.zip`");
   });
 
   it("starts its stack on the PR's images, loaded, and only then the browser and the e2e", () => {

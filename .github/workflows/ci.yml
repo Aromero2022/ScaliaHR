@@ -861,12 +861,16 @@ jobs:
     runs-on: ubuntu-24.04
     # D72: about 6 min to start and, from main's per-file times on bc68baf,
     # 6–8.5 min of e2e per shard; 45 leaves room for the suite to grow.
+    # PR 7i-2 (the user's decision 2 of 2026-12-28): 9 shards, filled by the
+    # seconds each file took (scripts/e2e-shard-plan.mjs), about 10 min of e2e
+    # each with the axe walk; the whole CI stays within 35 minutes, and if it
+    # does not, a shard is added here. The job's own limit stays at 45.
     timeout-minutes: 45
     strategy:
       # Every shard runs to its end: one failure does not hide another's.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
 
@@ -914,10 +918,17 @@ jobs:
         working-directory: apps/web
 
       # D72: this shard's files, and a blob report for the e2e-report job.
+      # PR 7i-2: the files are the plan's for this shard, by the seconds each
+      # took; without a plan the step stops before Playwright starts.
       - name: e2e with axe, zoom and screenshots (D44)
-        run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          files="$(node scripts/e2e-shard-plan.mjs files "$E2E_SHARD" ${{ strategy.job-total }})"
+          [ -n "$files" ] || { echo "::error::the plan gave this shard no file"; exit 1; }
+          # Unquoted on purpose: one argument per file.
+          npm run e2e -- $files
         env:
           E2E_BLOB_REPORT: "1"
+          E2E_SHARD: ${{ matrix.shard }}
 
       # D72: the docker job checks the same on its k6 passes. The count of app
       # lines goes to the e2e-report job, which needs one across the shards.
@@ -991,9 +1002,9 @@ jobs:
           pattern: e2e-shard-*
           path: ${{ runner.temp }}/shards
 
-      # The 4, here and below, is the e2e job's matrix (a static test keeps them equal).
+      # The 9, here and below, is the e2e job's matrix (a static test keeps them equal).
       - name: One report from every shard, checked and scanned again (D72)
-        run: bash scripts/e2e-report.sh "$RUNNER_TEMP/shards" 4
+        run: bash scripts/e2e-report.sh "$RUNNER_TEMP/shards" 9
 
       # Only after scripts/e2e-report.sh's scan passed (the marker file), also when
       # its check then failed, so a failed run's report can be read.
@@ -1013,10 +1024,10 @@ jobs:
           pattern: web-log-shard-*
           path: ${{ runner.temp }}/web-log
 
-      # D36: every app log line names its process, in at least one line. The 4
+      # D36: every app log line names its process, in at least one line. The 9
       # is the e2e job's matrix too (a static test keeps them equal).
       - name: The shards' web logs had app lines to check (D36)
-        run: bash scripts/web-log-checks.sh app-lines "$RUNNER_TEMP/web-log" 4
+        run: bash scripts/web-log-checks.sh app-lines "$RUNNER_TEMP/web-log" 9
 
       - name: Every e2e shard passed (D72)
         if: always()
