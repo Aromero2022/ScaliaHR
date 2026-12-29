@@ -16921,6 +16921,28 @@ clock; `components/navigation/session-keeper.tsx`;
   about the error returned for a JWT that is not valid JSON; none names
   `__loadSession` or the storage the pin reads.
 
+**Note of 2026-12-29 (PR #192, in place of Dependabot #191).**
+
+- The exact pin of `apps/web/package.json` moves to
+  `@supabase/supabase-js` 2.121.0. `@supabase/ssr` stays at 0.12.7.
+- `packages/shared` and `apps/mobile` now pin 2.121.0 exactly too, without
+  `^`. #191 showed what the caret above warned about: its lockfile kept
+  2.120.1 at the root, the copy `@supabase/ssr` takes, and put 2.121.0
+  inside apps/web, apps/mobile and packages/shared. The contract tests of
+  the pin and the login tests then ran against a copy the server client
+  does not get.
+- The lockfile resolves one copy for every workspace again, with auth-js
+  2.121.0. `__tests__/static/lock-single-copy.test.ts` fails if a second
+  copy of an `@supabase/*` package appears or a workspace names
+  supabase-js with a range.
+- Both `action-session.test.ts` files passed with these versions
+  installed: the unit one, and the integration one against the local
+  Auth.
+- The release notes of 2.121.0 list one auth-js entry, the ES384 and
+  ES512 algorithms for `getClaims`. `GoTrueClient.js` is the same file in
+  2.120.1 and 2.121.0, so `__loadSession` and the storage the pin reads
+  do not change.
+
 **Removal (Phase 23).**
 
 - Update to a version of Next.js whose React includes
