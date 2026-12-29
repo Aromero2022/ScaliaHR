@@ -7,6 +7,8 @@
 //    advisory on a listed package, that the list does not have;
 //  - the list has an entry, or an advisory in an entry, that npm audit no
 //    longer reports (the entry is deleted in the same change that fixes it);
+//  - npm audit rates a listed package higher than its entry says (the reason
+//    was written for the lower severity);
 //  - the review date of an entry has passed;
 //  - npm audit fails, or prints something this script does not understand.
 // A moderate or lower finding that is not on the list is reported, and the
@@ -14,8 +16,11 @@
 //   node scripts/check-npm-audit.mjs [--audit-json <file>] [--accepted <file>] [--report <file>]
 // Without --audit-json it runs `npm audit --json` in the current directory,
 // which reads package-lock.json and asks the registry; it needs no node_modules.
+// Not looked at: where a listed package is installed. An entry accepts its
+// package wherever the lockfile puts it, so the conditions on who reaches it
+// stay with apps/web/__tests__/scripts/npm-audit-open-findings.test.ts.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -24,7 +29,9 @@ const BLOCKING = new Set(["high", "critical"]);
 export const ACCEPTED_FILE = ".github/npm-audit-accepted.json";
 const ADVISORY_ID = /^GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/;
 const ADVISORY_URL = /^https:\/\/github\.com\/advisories\/(GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4})$/;
-const ENTRY_KEYS = ["package", "advisories", "workspace", "reason", "phase", "reviewBy"];
+const ENTRY_KEYS = ["package", "severity", "advisories", "workspace", "reason", "phase", "reviewBy"];
+// npm audit waits up to five minutes for the registry, and tries again. Past this the check fails by itself, with a message, before the job's own limit cancels it.
+export const NPM_AUDIT_TIMEOUT_MS = 120_000;
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value) => typeof value === "string" && value.trim() !== "";
@@ -78,7 +85,12 @@ export function parseAudit(text) {
   return findings;
 }
 
-const isDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+function isDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  // 2027-13-01 is no date at all; 2027-02-30 is read as March 2.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
 
 /** The entries of the accepted list. Throws when one is incomplete, repeated or has a field this script does not know. */
 export function parseAccepted(text) {
@@ -101,13 +113,14 @@ export function parseAccepted(text) {
     const named = `${where} ("${entry.package}")`;
     if (seen.has(entry.package)) throw new Error(`${named} repeats a package`);
     seen.add(entry.package);
+    if (!SEVERITIES.includes(entry.severity)) throw new Error(`${named} needs "severity": the one npm audit gave the package when the entry was written`);
     if (!Array.isArray(entry.advisories) || entry.advisories.some((id) => typeof id !== "string" || !ADVISORY_ID.test(id))) {
       throw new Error(`${named} needs "advisories": a list of GHSA ids, empty when the package only depends on another finding`);
     }
     if (new Set(entry.advisories).size !== entry.advisories.length) throw new Error(`${named} repeats an advisory`);
     for (const field of ["workspace", "reason", "phase"]) if (!isText(entry[field])) throw new Error(`${named} has no "${field}"`);
     if (!isDate(entry.reviewBy)) throw new Error(`${named} needs "reviewBy" as a date, YYYY-MM-DD`);
-    return { package: entry.package, advisories: entry.advisories, workspace: entry.workspace, reason: entry.reason, phase: entry.phase, reviewBy: entry.reviewBy };
+    return { package: entry.package, severity: entry.severity, advisories: entry.advisories, workspace: entry.workspace, reason: entry.reason, phase: entry.phase, reviewBy: entry.reviewBy };
   });
 }
 
@@ -129,6 +142,9 @@ export function compareAudit(findings, accepted, today) {
       const line = `${finding.name}: ${finding.severity} finding that is not on the accepted list (${ids})`;
       (BLOCKING.has(finding.severity) ? problems : notes).push(line);
       continue;
+    }
+    if (SEVERITIES.indexOf(finding.severity) > SEVERITIES.indexOf(entry.severity)) {
+      problems.push(`${finding.name}: npm audit now rates it ${finding.severity} and its entry was accepted as ${entry.severity}; look at the entry again`);
     }
     for (const advisory of finding.advisories) {
       if (entry.advisories.includes(advisory.id)) continue;
@@ -152,9 +168,14 @@ export function compareAudit(findings, accepted, today) {
   return { problems, notes };
 }
 
-/** The output of `npm audit --json`. It exits with 1 when it has findings; any other way of ending is a failure. */
+/**
+ * The output of `npm audit --json`. It exits with 1 when it has findings; any
+ * other way of ending is a failure. `--offline=false` is there because an npm
+ * configured as offline (npm_config_offline) answers with a well-formed report
+ * of zero findings without asking the registry.
+ */
 export function runNpmAudit(cwd, run = spawnSync) {
-  const result = run("npm", ["audit", "--json"], { cwd, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
+  const result = run("npm", ["audit", "--json", "--offline=false"], { cwd, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024, timeout: NPM_AUDIT_TIMEOUT_MS });
   if (result.error) throw new Error(`npm audit could not run: ${result.error.message}`);
   if (result.signal) throw new Error(`npm audit was stopped by ${result.signal}`);
   if (result.status !== 0 && result.status !== 1) throw new Error(`npm audit exited with ${result.status}: ${String(result.stderr ?? "").trim().slice(0, 500)}`);
@@ -223,4 +244,5 @@ function main() {
   process.exit(failed ? 1 : 0);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+// The real path: started through a symbolic link, the path Node was given is not this file's, and the check would end without having run.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main();

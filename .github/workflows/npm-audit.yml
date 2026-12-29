@@ -15,6 +15,7 @@ on:
       - "package.json"
       - "**/package.json"
       - "package-lock.json"
+      - ".npmrc"
       - "scripts/check-npm-audit.mjs"
       - ".github/npm-audit-accepted.json"
       - ".github/workflows/npm-audit.yml"
@@ -23,7 +24,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: npm-audit-${{ github.ref }}
+  # The event is in the group so that a manual run does not cancel the weekly one.
+  group: npm-audit-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -44,6 +46,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          # Nothing is installed here: saving this job's empty npm cache under
+          # the lockfile's key would hand it to the jobs of ci.yml.
+          package-manager-cache: false
 
       # npm audit reads package-lock.json and asks the registry: nothing is
       # installed, so no package's code runs in this job.
@@ -67,7 +72,8 @@ jobs:
   issue:
     name: "Issue for a failed weekly run"
     needs: audit
-    if: failure() && github.event_name == 'schedule'
+    # Not `failure()`: a run that was cancelled, by its time limit for one, also leaves the week unchecked.
+    if: always() && github.event_name == 'schedule' && needs.audit.result != 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -93,7 +99,8 @@ jobs:
             echo
             echo "What to do is in docs/RUNBOOK.md, section 16."
           } > "$body"
-          number="$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          # Only an issue this workflow opened: one with the same title from anyone else is left alone.
+          number="$(gh issue list --state open --author "app/github-actions" --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
           if [ -n "$number" ]; then
             gh issue comment "$number" --body-file "$body"
           else

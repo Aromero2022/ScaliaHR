@@ -911,9 +911,10 @@ node scripts/check-npm-audit.mjs
 ### 16.1 Qué significa cada rojo
 
 - «finding that is not on the accepted list» o «advisory … is not on the accepted list»: hay un aviso alto o crítico nuevo. Primero se busca una versión que lo corrija sin salto mayor y se sube solo esa entrada del lockfile (`npm update <paquete> --package-lock-only`, con el npm del `packageManager`). Si no existe, se clasifica (workspace, si llega a producción, por qué no es explotable aquí, en qué fase se corrige) y se agrega su entrada a la lista en un PR, con la fila «Cadena de suministro de npm» del ROADMAP actualizada. Nunca `npm audit fix --force`, y ningún `overrides` sin su motivo escrito en esa fila.
+- «npm audit now rates it …»: el paquete ya estaba en la lista, pero `npm audit` le subió la severidad. Se vuelve a leer el motivo con los avisos nuevos; si sigue siendo cierto, se actualiza `severity` en la entrada.
 - «npm audit no longer reports it»: el aviso ya se corrigió o se retiró. Se borra la entrada, o el id, de la lista.
 - «its review date … has passed»: toca volver a leer la entrada. Si el motivo sigue siendo cierto, se pone una fecha nueva; si no, se corrige el paquete.
-- «The npm audit check could not finish»: `npm audit` falló o respondió algo que el script no entiende (el registro caído, por ejemplo). No dice nada sobre los avisos: se vuelve a correr.
+- «The npm audit check could not finish»: `npm audit` falló o respondió algo que el script no entiende (el registro caído, por ejemplo, o sin responder en dos minutos). No dice nada sobre los avisos: se vuelve a correr.
 
 ### 16.2 El issue
 

@@ -3525,13 +3525,20 @@ maintenance of 2026-12-23 had locked, and nothing in CI said so.
   `.github/npm-audit-accepted.json`. Each entry of that list is one package
   that `npm audit` reports, with the GHSA ids filed against it (none when the
   package is reported only because it depends on another finding), the
+  severity `npm audit` gave the package when the entry was written, the
   workspace, the reason it cannot be exploited here, the phase that closes it
   and a review date.
 - It fails on a high or critical finding that has no entry; on a high or
   critical advisory that its package's entry does not have; on an entry, or an
   advisory in an entry, that `npm audit` no longer reports; on an entry whose
-  review date has passed; and whenever `npm audit` ends in any way other than
-  exit 0 or 1 with a version 2 report whose totals match what it lists. A
+  review date has passed; on a listed package that `npm audit` now rates
+  higher than its entry says, because the reason was written for the lower
+  severity; and whenever `npm audit` ends in any way other than
+  exit 0 or 1 with a version 2 report whose totals match what it lists. It
+  runs `npm audit --json --offline=false`, because an npm configured as
+  offline answers with a well-formed report of zero findings, and with a
+  limit of two minutes, so that a registry that does not answer fails the
+  script before the job's own five minutes cancel it. A
   moderate or lower finding or advisory outside the list is written in the
   report and does not fail the run.
 - The workflow «npm audit» (`.github/workflows/npm-audit.yml`) runs it on the
@@ -3539,8 +3546,9 @@ maintenance of 2026-12-23 had locked, and nothing in CI said so.
   check's own three files, and every Monday on `main`. It installs nothing:
   `npm audit` reads the lockfile and asks the registry. It holds no secret.
   Its token can read the repository; the one job that can write issues runs
-  only after a failed weekly run, and it opens an issue titled «npm audit: the
-  weekly check failed» or, when one is open, adds a comment to it.
+  only after a weekly run that did not succeed (failed or cancelled), and it
+  opens an issue titled «npm audit: the weekly check failed» or, when the
+  workflow has one open, adds a comment to it.
 - It is not a required check: a pull request that changes none of those
   paths does not run it, so an advisory published today turns the weekly run
   red, and the next pull request that touches dependencies, not everyone
@@ -3548,7 +3556,13 @@ maintenance of 2026-12-23 had locked, and nothing in CI said so.
 - The list lives in `.github/` and not in `scripts/` because the tests of
   `npm-audit-open-findings.test.ts` read every file of `scripts/` and fail on
   one that names the Expo tooling or the email parsers.
-- Not covered: nothing closes the issue when the weekly run turns green
+- Not covered: where a listed package is installed. An entry accepts its
+  package wherever the lockfile puts it, so a web that began to depend on a
+  package accepted for mobile would pass this check; the conditions on who
+  reaches each group are those of `npm-audit-open-findings.test.ts`, and the
+  mobile group has none on who depends on its packages. Nor does it look at
+  the severity of each advisory, only at the package's. Also not covered:
+  nothing closes the issue when the weekly run turns green
   again (it is closed by hand); a scheduled workflow stops after 60 days
   without activity in the repository; and the check trusts the registry's
   answer, so a registry that answers with an empty, well-formed report passes.

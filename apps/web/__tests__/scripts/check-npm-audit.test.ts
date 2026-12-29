@@ -1,16 +1,17 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
-import { ACCEPTED_FILE, auditReport, compareAudit, parseAccepted, parseAudit, runNpmAudit } from "../../../../scripts/check-npm-audit.mjs";
+import { ACCEPTED_FILE, NPM_AUDIT_TIMEOUT_MS, auditReport, compareAudit, parseAccepted, parseAudit, runNpmAudit } from "../../../../scripts/check-npm-audit.mjs";
 
 /**
  * D33, note of 2026-12-29: scripts/check-npm-audit.mjs compares npm audit with
  * the list of accepted findings (.github/npm-audit-accepted.json). It fails on
  * a high or critical finding or advisory outside the list, on an entry that no
- * longer applies, on a review date that has passed, and whenever npm audit
+ * longer applies, on a review date that has passed, on a package npm audit
+ * rates higher than its entry, and whenever npm audit
  * fails or prints something the script does not understand. These tests use
  * made-up npm audit outputs; none of them asks the registry.
  */
@@ -79,8 +80,10 @@ function audit(findings: Finding[]): Record<string, unknown> {
   };
 }
 
-const entry = (name: string, advisories: string[], reviewBy = "2027-03-29") => ({
+// The date is far away because the script compares it with the clock of the run: these tests must not expire.
+const entry = (name: string, advisories: string[], reviewBy = "9999-12-31", severity: Severity = name === "cacache" ? "high" : "critical") => ({
   package: name,
+  severity,
   advisories,
   workspace: "mobile",
   reason: "Only the Expo tooling uses it.",
@@ -121,6 +124,23 @@ describe("compareAudit", () => {
     expect(compare([tar, CACACHE], LISTED).problems).toEqual([`tar: ${severity} advisory ${id(3)} is not on the accepted list (tar does something bad)`]);
   });
 
+  it("fails on a new high advisory against a listed package that had none of its own", () => {
+    const cacache: Finding = { ...CACACHE, advisories: [{ id: id(5), severity: "high" }] };
+    expect(compare([TAR, cacache], LISTED).problems).toEqual([`cacache: high advisory ${id(5)} is not on the accepted list (cacache does something bad)`]);
+  });
+
+  it("fails when npm audit rates a listed package higher than its entry, with every advisory on the list", () => {
+    const semver: Finding = { name: "semver", severity: "moderate", advisories: [{ id: id(7), severity: "moderate" }] };
+    const list = accepted(entry("semver", [id(7)], "9999-12-31", "moderate"));
+    expect(compare([semver], list)).toEqual({ problems: [], notes: [] });
+    for (const severity of ["high", "critical"] as const) {
+      const rated: Finding = { name: "semver", severity, advisories: [{ id: id(7), severity }] };
+      expect(compare([rated], list).problems).toEqual([`semver: npm audit now rates it ${severity} and its entry was accepted as moderate; look at the entry again`]);
+    }
+    // Rated lower than accepted: nothing to look at.
+    expect(compare([{ name: "semver", severity: "low", advisories: [{ id: id(7), severity: "low" }] }], list).problems).toEqual([]);
+  });
+
   it.each(["moderate", "low", "info"] as const)("reports a new %s finding and does not fail", (severity) => {
     const { problems, notes } = compare([TAR, CACACHE, { name: "semver", severity, advisories: [{ id: id(7), severity }] }], LISTED);
     expect(problems).toEqual([]);
@@ -146,6 +166,7 @@ describe("compareAudit", () => {
 
   it("fails the day after the review date of an entry, and not on the date itself", () => {
     const list = accepted(entry("tar", [id(1), id(2)], "2026-12-29"), entry("cacache", [], "2027-03-29"));
+    expect(compare([TAR, CACACHE], list, "2026-12-28").problems).toEqual([]);
     expect(compare([TAR, CACACHE], list, "2026-12-29").problems).toEqual([]);
     expect(compare([TAR, CACACHE], list, "2026-12-30").problems).toEqual(["tar: its review date, 2026-12-29, has passed; look at the entry again and set a new date"]);
     expect(compare([TAR, CACACHE], list, "2027-03-30").problems).toHaveLength(2);
@@ -218,6 +239,8 @@ describe("parseAccepted: an entry carries its advisories, package, workspace, re
     ["another top-level field", JSON.stringify({ entries: [], ignore: ["tar"] }), /not an object with only "entries"/],
     ["an entry that is a string", JSON.stringify({ entries: ["tar"] }), /entry 1 of the accepted list is not an object/],
     ["no package", withEntry((e) => delete e.package), /has no "package"/],
+    ["no severity", withEntry((e) => delete e.severity), /\("tar"\) needs "severity"/],
+    ["a severity it does not know", withEntry((e) => (e.severity = "severe")), /\("tar"\) needs "severity"/],
     ["no advisories", withEntry((e) => delete e.advisories), /\("tar"\) needs "advisories"/],
     ["an advisory that is not a GHSA id", withEntry((e) => (e.advisories = ["CVE-2026-1"])), /needs "advisories"/],
     ["an advisory written twice", withEntry((e) => (e.advisories = [id(1), id(1)])), /repeats an advisory/],
@@ -227,6 +250,7 @@ describe("parseAccepted: an entry carries its advisories, package, workspace, re
     ["no review date", withEntry((e) => delete e.reviewBy), /needs "reviewBy" as a date/],
     ["a review date in another format", withEntry((e) => (e.reviewBy = "29/03/2027")), /needs "reviewBy" as a date/],
     ["a review date that does not exist", withEntry((e) => (e.reviewBy = "2027-02-30")), /needs "reviewBy" as a date/],
+    ["a review date in month 13", withEntry((e) => (e.reviewBy = "2027-13-01")), /\("tar"\) needs "reviewBy" as a date/],
     ["a field it does not know", withEntry((e) => (e.ignoreUntil = "2099-01-01")), /unknown field "ignoreUntil"/],
     ["a package listed twice", accepted(entry("tar", [id(1)]), entry("tar", [id(2)])), /entry 2 of the accepted list \("tar"\) repeats a package/],
   ])("throws on %s", (_name, text, message) => {
@@ -237,7 +261,7 @@ describe("parseAccepted: an entry carries its advisories, package, workspace, re
 describe("runNpmAudit: npm audit ends with 0 or 1 and prints its report, or the check fails", () => {
   const ending = (result: Record<string, unknown>) => () => runNpmAudit("/somewhere", (() => ({ stdout: "", stderr: "", status: 0, signal: null, ...result })) as never);
 
-  it("asks for the JSON report in the folder it is given, without a shell", () => {
+  it("asks the registry for the JSON report in the folder it is given, without a shell and with a time limit", () => {
     const calls: unknown[][] = [];
     const out = runNpmAudit("/somewhere", ((...args: unknown[]) => {
       calls.push(args);
@@ -245,8 +269,11 @@ describe("runNpmAudit: npm audit ends with 0 or 1 and prints its report, or the 
     }) as never);
     expect(out).toBe("{}");
     expect(calls).toHaveLength(1);
-    expect(calls[0].slice(0, 2)).toEqual(["npm", ["audit", "--json"]]);
-    expect(calls[0][2]).toMatchObject({ cwd: "/somewhere" });
+    expect(calls[0].slice(0, 2)).toEqual(["npm", ["audit", "--json", "--offline=false"]]);
+    expect(calls[0][2]).toMatchObject({ cwd: "/somewhere", timeout: NPM_AUDIT_TIMEOUT_MS });
+    // Under the five minutes of the job: the script fails first, and a failed job is what opens the issue.
+    expect(NPM_AUDIT_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(NPM_AUDIT_TIMEOUT_MS).toBeLessThanOrEqual(180_000);
     expect(calls[0][2]).not.toHaveProperty("shell");
   });
 
@@ -258,6 +285,7 @@ describe("runNpmAudit: npm audit ends with 0 or 1 and prints its report, or the 
   it.each([
     ["npm is not there", { error: Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" }), status: null }, /could not run: spawnSync npm ENOENT/],
     ["it is killed", { signal: "SIGKILL", status: null, stdout: "{}" }, /stopped by SIGKILL/],
+    ["it runs out of time", { error: Object.assign(new Error("spawnSync npm ETIMEDOUT"), { code: "ETIMEDOUT" }), signal: "SIGTERM", status: null, stdout: "{}" }, /could not run: spawnSync npm ETIMEDOUT/],
     ["it exits with 2", { status: 2, stdout: "{}", stderr: "npm error audit endpoint returned an error" }, /exited with 2: npm error audit endpoint returned an error/],
     ["it has no exit status", { status: null, stdout: "{}" }, /exited with null/],
     ["it prints nothing and exits with 0", { status: 0, stdout: "" }, /printed nothing \(exit 0\)/],
@@ -373,7 +401,7 @@ describe("scripts/check-npm-audit.mjs", () => {
   it("runs npm audit itself when it is given no output, and reads what it prints", () => {
     const dir = tempDir();
     writeFileSync(path.join(dir, "out.json"), ok);
-    const result = run({ accepted: LISTED, npm: `[ "$1 $2" = "audit --json" ] || exit 9\n/bin/cat "${path.join(dir, "out.json")}"\nexit 1` });
+    const result = run({ accepted: LISTED, npm: `[ "$*" = "audit --json --offline=false" ] || exit 9\n/bin/cat "${path.join(dir, "out.json")}"\nexit 1` });
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
   });
@@ -392,8 +420,22 @@ describe("scripts/check-npm-audit.mjs", () => {
   });
 
   it("exits with 1 on an option it does not know, or one without a value", () => {
-    expect(run({ audit: ok, accepted: LISTED }, ["--today", "2020-01-01"]).status).toBe(1);
-    expect(run({ audit: ok, accepted: LISTED }, ["--audit-json"]).status).toBe(1);
+    for (const extra of [["--today", "2020-01-01"], ["--audit-json"]]) {
+      const result = run({ audit: ok, accepted: LISTED }, extra);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("could not finish: usage: check-npm-audit.mjs");
+    }
+  });
+
+  it("runs the check when it is started through a symbolic link", () => {
+    const dir = tempDir();
+    const link = path.join(dir, "link.mjs");
+    symlinkSync(SCRIPT, link);
+    writeFileSync(path.join(dir, "audit.json"), JSON.stringify(audit([TAR, CACACHE, { name: "node-forge", severity: "high", advisories: [{ id: id(9), severity: "high" }] }])));
+    writeFileSync(path.join(dir, "accepted.json"), LISTED);
+    const result = spawnSync(process.execPath, [link, "--audit-json", path.join(dir, "audit.json"), "--accepted", path.join(dir, "accepted.json")], { encoding: "utf-8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("::error::node-forge: high finding that is not on the accepted list");
   });
 
   it("exits with 1 when it cannot write the report, even with nothing to fail on", () => {
@@ -406,22 +448,26 @@ describe("scripts/check-npm-audit.mjs", () => {
 describe(".github/npm-audit-accepted.json", () => {
   const entries = parseAccepted(readFileSync(path.join(REPO, ACCEPTED_FILE), "utf-8"));
 
-  it("is a complete list, with a review date at most six months after the note that created it", () => {
-    expect(entries.length).toBeGreaterThan(0);
-    for (const e of entries) expect(e.reviewBy <= "2027-06-29", `${e.package}: ${e.reviewBy}`).toBe(true);
+  it("is a complete list, with no review date more than six months away", () => {
+    // parseAccepted throws on an incomplete entry. An empty list is fine: it is what stays when everything is fixed.
+    const limit = new Date(Date.now() + 184 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    for (const e of entries) expect(e.reviewBy <= limit, `${e.package}: ${e.reviewBy}`).toBe(true);
   });
 
-  it("gives every entry of a group the phase the ROADMAP gives the group", () => {
-    const phases = new Map<string, Set<string>>();
-    for (const e of entries) phases.set(e.workspace, (phases.get(e.workspace) ?? new Set()).add(e.phase));
-    expect([...phases.keys()].sort()).toEqual([
+  it("gives the entries of one group the same phase", () => {
+    const GROUPS = [
       "email (corre en el worker)",
       "mobile",
       "raíz (CLI de Prisma)",
       "web (y la copia de @expo/metro-config, de mobile)",
       "web, worker, email y storage (solo desarrollo y CI)",
-    ]);
-    for (const [workspace, set] of phases) expect([...set], workspace).toHaveLength(1);
+    ];
+    const phases = new Map<string, Set<string>>();
+    for (const e of entries) phases.set(e.workspace, (phases.get(e.workspace) ?? new Set()).add(e.phase));
+    for (const [workspace, set] of phases) {
+      expect(GROUPS, workspace).toContain(workspace);
+      expect([...set], workspace).toHaveLength(1);
+    }
   });
 });
 
@@ -429,16 +475,20 @@ describe(".github/workflows/npm-audit.yml", () => {
   const text = readFileSync(path.join(REPO, ".github/workflows/npm-audit.yml"), "utf-8");
   const workflow = parse(text) as {
     on: { pull_request: { paths: string[] }; schedule: { cron: string }[]; workflow_dispatch: unknown };
+    concurrency: { group: string };
     permissions: Record<string, string>;
     jobs: Record<string, { if?: string; needs?: string; permissions?: Record<string, string>; steps: Record<string, any>[] }>;
   };
 
   it("runs on the pull requests that change a package.json or the lockfile, on the check's own files, and once a week", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["pull_request", "schedule", "workflow_dispatch"]);
+    // Paths and nothing else: no `types` or `branches` that would leave a pull request out.
+    expect(Object.keys(workflow.on.pull_request)).toEqual(["paths"]);
     expect(workflow.on.pull_request.paths).toEqual([
       "package.json",
       "**/package.json",
       "package-lock.json",
+      ".npmrc",
       "scripts/check-npm-audit.mjs",
       ACCEPTED_FILE,
       ".github/workflows/npm-audit.yml",
@@ -446,6 +496,8 @@ describe(".github/workflows/npm-audit.yml", () => {
     expect(workflow.on.schedule).toHaveLength(1);
     // Minute, hour, any day of the month, any month, one day of the week.
     expect(workflow.on.schedule[0].cron).toMatch(/^\d{1,2} \d{1,2} \* \* [0-6]$/);
+    // A manual run and the weekly one are in different groups, so neither cancels the other.
+    expect(workflow.concurrency.group).toBe("npm-audit-${{ github.event_name }}-${{ github.ref }}");
   });
 
   it("holds no secret and can only read the repository, but for the job that writes the issue", () => {
@@ -465,6 +517,12 @@ describe(".github/workflows/npm-audit.yml", () => {
     const steps = workflow.jobs.audit.steps;
     const check = steps.filter((step) => typeof step.run === "string" && step.run.includes("check-npm-audit.mjs"));
     expect(check).toEqual([{ name: "Compare npm audit with the accepted list", run: 'node scripts/check-npm-audit.mjs --report "$RUNNER_TEMP/npm-audit-report.md"' }]);
+    // The job runs on every event of the workflow, and the steps before the check have no condition.
+    expect(workflow.jobs.audit.if).toBeUndefined();
+    expect(steps.slice(0, steps.indexOf(check[0]) + 1).filter((step) => "if" in step)).toEqual([]);
+    expect(steps[1]).toEqual({ uses: "actions/setup-node@v7", with: { "node-version-file": ".nvmrc", "package-manager-cache": false } });
+    expect(steps.at(-1)).toMatchObject({ id: "report", if: "failure() && github.event_name == 'schedule'" });
+    expect((workflow.jobs.audit as { outputs?: unknown }).outputs).toEqual({ report: "${{ steps.report.outputs.report }}" });
     expect(text).not.toMatch(/continue-on-error/);
     expect(text).not.toMatch(/\|\|\s*true/);
     expect(text).not.toMatch(/npm (?:ci|install|i)\b/);
@@ -474,14 +532,15 @@ describe(".github/workflows/npm-audit.yml", () => {
   it("writes the issue only after a failed weekly run, and comments on the open one instead of opening another", () => {
     const issue = workflow.jobs.issue;
     expect(issue.needs).toBe("audit");
-    expect(issue.if).toBe("failure() && github.event_name == 'schedule'");
+    // A cancelled weekly run (its time limit) counts: anything but success.
+    expect(issue.if).toBe("always() && github.event_name == 'schedule' && needs.audit.result != 'success'");
     expect(issue.steps).toHaveLength(1);
     const { env, run } = issue.steps[0] as { env: Record<string, string>; run: string };
     // What the run prints reaches the shell as an environment variable, never as text of the script.
     expect(run).not.toMatch(/\$\{\{/);
     expect(env.REPORT).toBe("${{ needs.audit.outputs.report }}");
     expect(env.GH_TOKEN).toBe("${{ github.token }}");
-    expect(run).toMatch(/gh issue list --state open [^\n]*select\(\.title == env\.TITLE\)/);
+    expect(run).toMatch(/gh issue list --state open --author "app\/github-actions" [^\n]*select\(\.title == env\.TITLE\)/);
     expect(run).toMatch(/if \[ -n "\$number" \]; then\n\s+gh issue comment "\$number" --body-file "\$body"\nelse\n\s+gh issue create --title "\$TITLE" --body-file "\$body"\nfi/);
   });
 });

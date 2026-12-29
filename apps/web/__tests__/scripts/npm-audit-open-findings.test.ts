@@ -909,6 +909,8 @@ describe("postcss inside next: it reads only the repository's CSS, through Next"
   it("Next loads one plugin into it, tailwind's", async () => {
     const config = (await import(path.join(REPO, "apps/web/postcss.config.mjs"))) as { default: { plugins: Record<string, unknown> } };
     expect(config.default).toEqual({ plugins: { "@tailwindcss/postcss": {} } });
+    // A "postcss" key in a package.json wins over the config file (next/dist/lib/find-config.js), so there is none.
+    expect(MANIFESTS.filter((file) => "postcss" in (JSON.parse(read(file)) as Record<string, unknown>))).toEqual([]);
     // The only PostCSS config of the repository: another one would load other plugins.
     expect(files("apps", "packages").filter((file) => /(?:^|\/)\.?postcss(?:rc|\.config)[^/]*$/.test(file))).toEqual(["apps/web/postcss.config.mjs"]);
   });
