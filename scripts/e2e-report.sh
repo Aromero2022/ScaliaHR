@@ -10,7 +10,9 @@
 #      leave its job, whose scan looked for them) and gitleaks. If anything up to
 #      here fails, it deletes the artifacts, so nothing unscanned can be uploaded;
 #   4. each test of the suite's list ran once and passed, login.setup.ts once per
-#      shard, and no file ran in two shards (scripts/e2e-shards.mjs check). After
+#      shard, and each shard ran the files its plan gives it and no other (PR
+#      7i-2, scripts/e2e-shard-plan.mjs), so no file ran in two shards or in
+#      none (scripts/e2e-shards.mjs check). After
 #      the scan, so a failed run's report is still uploaded.
 #   bash scripts/e2e-report.sh <shards-dir> <shard-count>
 #     where <shards-dir>/e2e-shard-<n> holds shard n's artifact, n = 1..count.

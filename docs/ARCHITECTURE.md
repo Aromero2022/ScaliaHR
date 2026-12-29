@@ -22119,6 +22119,23 @@ against the host and port Kong forwards, and Kong forwards its published port
 (the CLI sets the Kong container's `KONG_PORT_MAPS` to `54321:8000`), so a
 request signed for `kong:8000` fails with `SignatureDoesNotMatch`.
 
+**Update (2026-12-29, Phase 11 PR 7i-2):** the e2e runs in 9 shards, not 4
+(the user's decision 2 of 2026-12-28: the whole axe walk of D40 and D44 runs
+in every pull request, the whole CI has 35 minutes, and a shard is added when
+it takes longer). Where this decision says four shards, `--shard=n/4` or
+`e2e-report.sh <dir> 4`, read 9 shards and what follows. Playwright's
+`--shard` is no longer used: it splits by the number of tests, and a file of
+the walk has few tests that each take long. `scripts/e2e-shard-plan.mjs` gives
+each shard its files from the seconds each file took
+(`apps/web/__tests__/e2e/shard-timings.json`), longest first into the
+lightest shard, and stops when the file and the specs on disk differ, so a
+new spec cannot run in no shard. Each shard's blob is `report-<n>.zip`
+(`E2E_SHARD`), and `scripts/e2e-shards.mjs check` now proves that every
+shard ran the files of its plan and no other, which is stronger than "no file
+in two shards". The rest of D72 stands: one stack per shard, the images built
+once, the login project whole in every shard, and each shard's own secret
+scan.
+
 ## D73 — A New Effective-Dated Record Carries What Its Writer May See but Not Edit, or Not See at All (SuccessFactors Job Information Style)
 
 **Status:** proposed (2026-12-17) in Phase 11's pull request «arrastre de

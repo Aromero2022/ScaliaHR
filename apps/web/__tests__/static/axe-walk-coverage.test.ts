@@ -7,6 +7,7 @@ import { WIDTHS } from "../e2e/support/pages";
 import { ROUTES } from "../e2e/support/protected-routes";
 import { MODES } from "../e2e/support/theme";
 import { PRESET_IDS } from "../../src/lib/theme/tokens";
+import { EXPECTED, MODES_DECIDED, PRESETS_DECIDED, STATES, WIDTHS_DECIDED } from "./axe-walk-decided";
 
 /**
  * D40, D44 (PR 7i-2, the user's decisions 2, 3 and 4 of 2026-12-28): the walk with axe scans every protected page at
@@ -17,20 +18,6 @@ import { PRESET_IDS } from "../../src/lib/theme/tokens";
  * a test out, and when axe's policy is narrowed. That every protected page is in ROUTES is glass-route-coverage.test.ts's.
  */
 const E2E = path.resolve(__dirname, "../e2e");
-
-// The decisions, written out: nothing here is read from the walk.
-const WIDTHS_DECIDED = [360, 768, 1280];
-const PRESETS_DECIDED = ["clean", "glass", "soft", "midnight", "editorial", "bento"];
-const MODES_DECIDED = ["claro", "oscuro", "alto contraste claro", "alto contraste oscuro"];
-const PREFERENCES_DECIDED = ["letra muy grande", "densidad compacta"];
-const STATES = ROUTES.flatMap((route) => [route.name, ...(route.then ?? []).map((step) => step.name)]);
-
-const each = <A, B>(as: readonly A[], bs: readonly B[]): [A, B][] => as.flatMap((a) => bs.map((b): [A, B] => [a, b]));
-const EXPECTED = each(STATES, WIDTHS_DECIDED).flatMap(([state, width]) => [
-  ...each(PRESETS_DECIDED, MODES_DECIDED).map(([preset, mode]) => `recorrido ${state} ${width}px: preset ${preset} (${mode})`),
-  ...PREFERENCES_DECIDED.map((preference) => `recorrido ${state} ${width}px: preset clean (claro), ${preference}`),
-  ...MODES_DECIDED.map((mode) => `recorrido ${state} ${width}px: preset glass (${mode}), transparencia reducida`),
-]);
 
 const ALL_PARTS = Object.values(WALK).flat();
 /** What the walk misses of the expected scans, what it runs beyond them, and what it runs twice. */
@@ -106,7 +93,7 @@ describe("the walk with axe covers every page, preset, mode, width and preferenc
   describe("the files of the walk", () => {
     const onDisk = readdirSync(E2E).filter((name) => name.startsWith("axe-walk-"));
     const source = (file: string) => readFileSync(path.join(E2E, file), "utf-8");
-    const LEFT_OUT = /\b(test|describe|it)(\.describe)?(\.(serial|parallel))?\.(skip|fixme|only|fail)\b|\btest\.slow\b/;
+    const LEFT_OUT = /\b(test|describe|it)(\.describe)?(\.(serial|parallel))?\.(skip|fixme|only|fail)\b|\btest\.slow\b|\.(skip|fixme)\(/;
 
     it("are the ones the walk names, each on disk", () => {
       expect(onDisk.sort()).toEqual(Object.keys(WALK).sort());
@@ -131,13 +118,15 @@ describe("the walk with axe covers every page, preset, mode, width and preferenc
       expect("test.describe.serial.only(").toMatch(LEFT_OUT);
       expect("test.fixme(").toMatch(LEFT_OUT);
       expect("test.skip(true)").toMatch(LEFT_OUT);
+      expect("test.info().skip()").toMatch(LEFT_OUT);
+      expect("testInfo.fixme(true)").toMatch(LEFT_OUT);
     });
 
     it("prove the page before every scan and count the scans of each test", () => {
       const walk = source("support/axe-walk.ts");
       // The page's identity is checked right before the scan, inside the same loop.
       expect(walk).toMatch(/await expectRightPage\(page, state, look, scan\);\n\s+problems\.push\(\.\.\.\(await wcagViolations\(page, scan\)\)/);
-      for (const check of ["the address", "the page's title", "the page's h1", "nothing is loading", "what the control shows", "the stored preference"]) expect(walk).toContain(`\${scan}: ${check}`);
+      for (const check of ["the address", "the page's title", "the page's h1", "nothing is loading", "what the control shows", "the stored preference", "alerts on a page just opened", "no other stored preference"]) expect(walk).toContain(`\${scan}: ${check}`);
       expect(walk).toContain('expect(problems, "axe WCAG violations").toEqual([]);');
       expect(walk).toContain('expect(scans, "scans of this page").toBe(states.length * WIDTHS.length * part.looks.length);');
       // Every route says what its page is, and every further state what its control shows.

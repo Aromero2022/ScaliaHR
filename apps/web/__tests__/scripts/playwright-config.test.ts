@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 /**
  * D44, D72: the e2e suite's Playwright config. A CI shard (E2E_BLOB_REPORT=1)
  * writes a blob report, in a folder of its own inside the artifacts (the blob
  * reporter empties its folder first), for the e2e-report job to merge; any
- * other run writes the HTML report. Files run whole and one at a time, so
- * --shard keeps every file, and its serial suites, in one shard.
+ * other run writes the HTML report. Files run whole and one at a time. PR
+ * 7i-2: a shard is given its files by scripts/e2e-shard-plan.mjs, not by
+ * --shard, so every file, and its serial suites, is still in one shard.
  */
 
 const ARTIFACTS = path.join("/tmp", "d72-artefactos");
@@ -48,5 +50,21 @@ describe("the e2e suite's Playwright config (D44, D72)", () => {
       ["chromium", ["login"]],
     ]);
     expect(loaded.outputDir).toBe(path.join(ARTIFACTS, "results"));
+  });
+
+  // PR 7i-2: what a shard is given is what runs. No filter may leave a file, a test or a page of the walk out.
+  it("filters no file and no test out, in the config or in scripts/e2e.sh", async () => {
+    const loaded = await config({ E2E_ARTIFACTS_DIR: ARTIFACTS });
+    for (const scope of [loaded, ...(loaded.projects ?? [])]) {
+      expect(scope.grep, "grep").toBeUndefined();
+      expect(scope.grepInvert, "grepInvert").toBeUndefined();
+      expect(scope.testIgnore, "testIgnore").toBeUndefined();
+    }
+    expect(loaded.testMatch, "testMatch").toBeUndefined();
+    expect(loaded.projects?.map((project) => String(project.testMatch))).toEqual([String(/login\.setup\.ts/), "undefined"]);
+    const script = readFileSync(path.resolve(__dirname, "../../../../scripts/e2e.sh"), "utf8").split("\n").filter((line) => !line.trim().startsWith("#"));
+    const runs = script.filter((line) => line.includes("playwright test"));
+    expect(runs).toHaveLength(1);
+    expect(runs[0].trim().endsWith('npx playwright test "$@")')).toBe(true);
   });
 });

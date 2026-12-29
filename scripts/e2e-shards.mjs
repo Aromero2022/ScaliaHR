@@ -221,7 +221,7 @@ function main() {
   if (command === "check") {
     const [listFile, mergedFile, blobsDir, count, root] = args;
     const shardCount = Number(count);
-    if (!blobsDir || !Number.isInteger(shardCount) || shardCount < 1) throw new Error("usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count>");
+    if (!blobsDir || !Number.isInteger(shardCount) || shardCount < 1) throw new Error("usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count> [repository]");
     const blobs = readdirSync(blobsDir).map((name) => ({ name, zip: readFileSync(path.join(blobsDir, name)) }));
     const where = checkBlobShards(blobs, repositoryPlan(shardCount, root));
     console.log(`e2e shards: the ${shardCount} blob reports are shards 1 to ${shardCount}, and each of the ${where.files} test files ran in the shard its plan gives it`);

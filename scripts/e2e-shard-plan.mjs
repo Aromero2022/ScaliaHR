@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // D72, PR 7i-2: which e2e files each CI shard runs. Playwright's own --shard
-// splits the suite by how many tests a file has; a file of the axe walk has few
-// tests and each takes minutes, so the shards are filled by time instead: the
-// seconds each file took in CI (apps/web/__tests__/e2e/shard-timings.json),
+// splits the suite by how many tests a file has; a file of the axe walk over
+// the 6 presets has few tests and each takes most of a minute, so the shards
+// are filled by time instead: the seconds each file took in CI, or in a local
+// run until it has run there (apps/web/__tests__/e2e/shard-timings.json),
 // longest first, each into the shard with the least so far. A file is never
 // split: its tests may be serial and share what they set up.
 //   node scripts/e2e-shard-plan.mjs files <shard> <shard-count>

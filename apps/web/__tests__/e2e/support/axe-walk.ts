@@ -3,8 +3,9 @@
 // grande» and with the density «Compacta»; and in Glass with «Reducir transparencia», in the 4 modes. A page is loaded
 // once and scanned as it stands; the preset is swapped in the browser (support/theme.ts), as theme-presets.spec.ts
 // does. Before every scan the page is proved to be the one named: its address, its <title>, its h1 and, for what a
-// control shows, that piece itself, with no loading skeleton. An error page, a denied one or one still loading has
-// another h1 or none, so it cannot pass as a clean scan.
+// control shows, that piece itself, with no loading skeleton, no alert in it and no stored preference but the one the
+// scan names. A denied page or one still loading has another h1 or none, and a page one of whose reads failed keeps
+// its h1 but says so in an alert (LoadError), so none of them can pass as a clean scan.
 //
 // The walk is cut into files (WALK) because a file runs whole in one CI shard: scripts/e2e-shard-plan.mjs spreads
 // them by their seconds. This module names no account: each spec signs in with the walk's administrator (D66) and
@@ -87,14 +88,22 @@ interface State {
   shows?: (page: Page) => Locator;
 }
 
-/** The page is the one the scan names, whole: its address, title and h1, its own piece, the preference, and nothing loading. */
+/** The attribute each stored preference shows on <html>. */
+const PREFERENCE_ATTRIBUTES = [...FONT_AND_DENSITY, REDUCED_TRANSPARENCY].map((preference) => preference.attribute[0]);
+
+/** The page is the one the scan names, whole: its address, title and h1, its own piece, the preference and no other, nothing loading and no read of it failed. */
 async function expectRightPage(page: Page, state: State, look: Look, scan: string): Promise<void> {
   expect(new URL(page.url()).pathname, `${scan}: the address`).toBe(state.path);
   await expect(page, `${scan}: the page's title`).toHaveTitle(state.title);
   await expect(page.locator("main h1"), `${scan}: the page's h1`).toHaveText([state.heading]);
   await expect(page.locator(".skeleton-region"), `${scan}: nothing is loading`).toHaveCount(0);
   if (state.shows) await expect(state.shows(page), `${scan}: what the control shows`).toBeVisible();
-  if (look.wears) await expect(page.locator("html"), `${scan}: the stored preference`).toHaveAttribute(look.wears.attribute[0], look.wears.attribute[1]);
+  const alerts = await page.getByRole("main").getByRole("alert").allInnerTexts();
+  expect(alerts.filter((text) => text.trim() !== ""), `${scan}: alerts on a page just opened`).toEqual([]);
+  for (const attribute of PREFERENCE_ATTRIBUTES) {
+    if (attribute === look.wears?.attribute[0]) await expect(page.locator("html"), `${scan}: the stored preference`).toHaveAttribute(attribute, look.wears.attribute[1]);
+    else await expect(page.locator("html"), `${scan}: no other stored preference`).not.toHaveAttribute(attribute);
+  }
 }
 
 /** Scans the page as it stands at every width and look. Returns how many scans ran; the failing ones go to `problems`. */
@@ -136,14 +145,23 @@ export function describeAxeWalk(file: string, person: () => string): void {
         test.beforeAll(() => setStoredPreferences(person(), wears.stored));
         test.afterAll(() => setStoredPreferences(person(), null));
       }
+      // After the test and not inside it: a test that ran out of time still gives the licence back.
+      let licensed = false;
+      test.afterEach(async () => {
+        if (!licensed) return;
+        licensed = false;
+        await licenseLms(false);
+      });
       for (const target of part.routes) {
         const states = statesOf(target);
         test(`${states.join(", ")}: axe en ${WIDTHS.length} anchos × ${part.looks.length}`, async ({ page }) => {
           test.setTimeout(60_000 + states.length * WIDTHS.length * part.looks.length * 4_000);
           const problems: string[] = [];
           let scans = 0;
-          const lms = target.route === "/lms";
-          if (lms) await licenseLms(true);
+          if (target.route === "/lms") {
+            licensed = true;
+            await licenseLms(true);
+          }
           try {
             const path = target.path ? await target.path() : target.route;
             await openProtected(page, path);
@@ -152,8 +170,10 @@ export function describeAxeWalk(file: string, person: () => string): void {
               await step.reach(page);
               scans += await scanState(page, { name: step.name, path, title: target.title, heading: target.heading, shows: step.shows }, part.looks, problems);
             }
-          } finally {
-            if (lms) await licenseLms(false);
+          } catch (error) {
+            // What axe had already found is not lost behind the check that stopped the walk.
+            if (problems.length === 0) throw error;
+            throw new Error(`${error instanceof Error ? error.message : String(error)}\naxe WCAG violations before it:\n${problems.join("\n")}`, { cause: error });
           }
           expect(problems, "axe WCAG violations").toEqual([]);
           expect(scans, "scans of this page").toBe(states.length * WIDTHS.length * part.looks.length);

@@ -849,10 +849,11 @@ jobs:
         if: always()
         run: npm run local:down -- --all
 
-  # D72: the e2e suite (D44) in 4 shards, one job and one local stack each, on
-  # the images the images job built. With fullyParallel off, Playwright's
-  # --shard keeps each file whole, so every serial suite runs in one shard, and
-  # it runs the login project whole in every shard first. Accounts, sessions and
+  # D72, PR 7i-2: the e2e suite (D44) in 9 shards, one job and one local stack
+  # each, on the images the images job built. scripts/e2e-shard-plan.mjs gives
+  # each shard its files by the seconds each took, so no file is split and every
+  # serial suite runs in one shard; with files run whole and one at a time, the
+  # login project runs whole in every shard first. Accounts, sessions and
   # rate limits live in each stack's own database; scripts/e2e.sh creates the
   # accounts and scans the shard's artifacts for its own secrets.
   e2e:
@@ -860,9 +861,10 @@ jobs:
     needs: images
     runs-on: ubuntu-24.04
     # D72: about 6 min to start and, from main's per-file times on bc68baf,
-    # 6–8.5 min of e2e per shard; 45 leaves room for the suite to grow.
+    # 6–8.5 min of e2e per shard (with 4 shards, before PR 7i-2); 45 leaves
+    # room for the suite to grow.
     # PR 7i-2 (the user's decision 2 of 2026-12-28): 9 shards, filled by the
-    # seconds each file took (scripts/e2e-shard-plan.mjs), about 10 min of e2e
+    # seconds each file took (scripts/e2e-shard-plan.mjs), about 11 min of e2e
     # each with the axe walk; the whole CI stays within 35 minutes, and if it
     # does not, a shard is added here. The job's own limit stays at 45.
     timeout-minutes: 45

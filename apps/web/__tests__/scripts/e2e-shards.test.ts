@@ -298,7 +298,7 @@ describe("scripts/e2e-shards.mjs, run as the e2e-report job runs it (D72)", () =
 
   it.each([
     ["merge without shards", ["merge", "out", "blobs"], "usage: e2e-shards.mjs merge <out-dir> <blobs-dir> <shard-dir>..."],
-    ["check without a count", ["check", "list.json", "merged.json", "blobs"], "usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count>"],
+    ["check without a count", ["check", "list.json", "merged.json", "blobs"], "usage: e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count> [repository]"],
     ["check with a count of 0", ["check", "list.json", "merged.json", "blobs", "0"], "usage: e2e-shards.mjs check"],
     ["an unknown command", ["join"], "usage: e2e-shards.mjs merge|check"],
   ])("fails with an annotation on %s", (_case, args, message) => {

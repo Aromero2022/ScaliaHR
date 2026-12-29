@@ -124,7 +124,8 @@ export const E2E_ACCOUNTS = {
   adminTema: { email: `admin-tema@${E2E_EMAIL_DOMAIN}`, userId: employee(37), appRole: "employee", totp: true },
   // D18 (PR 7f-3): the walk over every protected page with Glass's three variants (theme-glass-routes.spec.ts), which
   // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite and
-  // is no other suite's account.
+  // is no other suite's account. PR 7i-2: she is also the administrator of the walk with axe (axe-walk-*.spec.ts),
+  // the one administrator more than one suite has (E2E_WALK_FAMILY).
   adminVidrio: { email: `admin-vidrio@${E2E_EMAIL_DOMAIN}`, userId: employee(38), appRole: "hr_admin", totp: true, adminGroup: true },
   // D18 (PR 7g-3): the assistant of «Tema» (theme-wizard.spec.ts) and its timed run, which spend the reader's «api»
   // bucket on every render. Nicolás Bravo (e39) was added to seed.sql for this suite and is no other suite's account.
@@ -142,6 +143,7 @@ const RESERVED_ADDRESS_DOMAIN = "accounts.invalid";
 /**
  * D66 (PR 5c): the suite each of those administrators belongs to. No other spec signs in with them, and none
  * of these suites signs in with another administrator (apps/web/__tests__/scripts/e2e-suite-admins.test.ts).
+ * PR 7i-2: the walks over every protected page are the one exception, several files with one administrator (E2E_WALK_FAMILY).
  */
 export const E2E_SUITE_ADMINS = {
   "admin-event-reasons.spec.ts": "adminMotivos",
