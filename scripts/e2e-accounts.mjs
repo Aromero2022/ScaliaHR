@@ -166,6 +166,27 @@ export const E2E_SUITE_ADMINS = {
   "admin-theme.spec.ts": "adminTema",
   "theme-glass-routes.spec.ts": "adminVidrio",
   "theme-wizard.spec.ts": "adminAsistente",
+  // PR 7i-2: the walk with axe, cut into files so a CI shard takes some of them (E2E_WALK_FAMILY).
+  "axe-walk-1.spec.ts": "adminVidrio",
+  "axe-walk-2.spec.ts": "adminVidrio",
+  "axe-walk-3.spec.ts": "adminVidrio",
+  "axe-walk-4.spec.ts": "adminVidrio",
+  "axe-walk-5.spec.ts": "adminVidrio",
+  "axe-walk-6.spec.ts": "adminVidrio",
+  "axe-walk-preferences.spec.ts": "adminVidrio",
+  "axe-walk-reduced-transparency.spec.ts": "adminVidrio",
+};
+
+/**
+ * D66, PR 7i-2 (the user's instruction: the walk with axe signs in as Irene Valdés, with no new account): the one
+ * administrator more than one suite has. The walks over every protected page are one suite cut into files: files run
+ * one at a time (workers: 1) and each CI shard has its own stack, so none spends the «api» bucket while another does.
+ * `support` are the modules that hold the pages' addresses for them; only the family's files may import one.
+ */
+export const E2E_WALK_FAMILY = {
+  owner: "adminVidrio",
+  suites: Object.keys(E2E_SUITE_ADMINS).filter((file) => E2E_SUITE_ADMINS[file] === "adminVidrio"),
+  support: ["support/protected-routes.ts", "support/axe-walk.ts"],
 };
 
 /**

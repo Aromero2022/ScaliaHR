@@ -8,10 +8,14 @@ import ts from "typescript";
  * theme-glass-routes.spec.ts lists the pages it walks (ROUTES), and a page that needs a session of its own calls
  * walkGlass() from its suite with its route. This fails when a page under app/(protected) is in neither, so a new page
  * cannot ship unmeasured, and when a listed one is gone or listed twice.
+ * PR 7i-2: the list lives in support/protected-routes.ts, which the walk with axe reads too
+ * (axe-walk-coverage.test.ts); the walk's spec is checked for a test left out whether or not it holds a route.
  */
 const PROTECTED = path.resolve(__dirname, "../../src/app/(protected)");
 const E2E = path.resolve(__dirname, "../e2e");
 const WALK = "theme-glass-routes.spec.ts";
+/** PR 7i-2: where ROUTES is written. */
+const LIST = "support/protected-routes.ts";
 
 /** Every page's route: its folder under app/(protected), without route groups. */
 function pages(dir = PROTECTED, route = ""): string[] {
@@ -54,9 +58,7 @@ function read(source: string): Walk {
 }
 
 describe("Glass is measured on every protected page (D18, D40, PR 7f-3)", () => {
-  const specs = readdirSync(E2E)
-    .filter((name) => name.endsWith(".spec.ts"))
-    .map((name) => ({ name, ...read(readFileSync(path.join(E2E, name), "utf-8")) }));
+  const specs = [...readdirSync(E2E).filter((name) => name.endsWith(".spec.ts")), LIST].map((name) => ({ name, ...read(readFileSync(path.join(E2E, name), "utf-8")) }));
 
   it("reads the routes of a list and of a call, and what leaves a test out", () => {
     expect(read('const ROUTES = [{ route: "/a", name: "a" }]; for (const target of ROUTES) { await walkGlass(page, target.route, target.name); }')).toEqual({ routes: ["/a"], loops: true, left: [] });
@@ -77,6 +79,10 @@ describe("Glass is measured on every protected page (D18, D40, PR 7f-3)", () => 
 
   it("runs every one of them", () => {
     expect(specs.find((s) => s.name === WALK)?.loops, `${WALK} runs over the whole list`).toBe(true);
-    expect(specs.filter((s) => s.routes.length > 0 && s.left.length > 0).map((s) => `${s.name}: ${s.left.join(", ")}`)).toEqual([]);
+    expect(specs.filter((s) => (s.routes.length > 0 || s.loops || s.name === WALK) && s.left.length > 0).map((s) => `${s.name}: ${s.left.join(", ")}`)).toEqual([]);
+    // PR 7i-2: the list the walk runs over is the one read here, and it is written once.
+    expect(readFileSync(path.join(E2E, WALK), "utf-8")).toMatch(/^import \{ ROUTES, licenseLms \} from "\.\/support\/protected-routes";$/m);
+    expect(specs.filter((s) => s.name !== LIST && s.routes.length >= 38).map((s) => s.name), "another list of every route").toEqual([]);
+    expect(specs.find((s) => s.name === LIST)?.routes).toHaveLength(38);
   });
 });
