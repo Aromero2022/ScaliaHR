@@ -8,7 +8,7 @@ import { parse } from "yaml";
 /**
  * npm audit, 2026-12-23 (docs/ROADMAP.md, «Tabla de cumplimiento», row «Cadena
  * de suministro de npm»). Five groups of findings stay open because their fix
- * is a major version or does not exist yet. Four of them stay open on a
+ * is a major version or does not exist yet. Each stays open on a
  * condition, listed below, on where the vulnerable code is installed, runs
  * or listens, or on what it reads, and these tests fail when one of those
  * conditions stops holding in one of the forms they read:
@@ -21,9 +21,13 @@ import { parse } from "yaml";
  *  - Prisma CLI (deepmerge-ts 7): it is in neither production image (CI
  *    and the build stage of the web image do run it);
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
- * The fifth, the postcss inside next, has no test here: Next runs it on the
- * repository's CSS and the CSS it imports from npm packages (`tailwindcss`), and no code of ours calls it
- * (apps/web/postcss.config.mjs names the plugin that Next loads into it).
+ *  - the postcss inside next (added on 2026-12-29): Next runs it on the
+ *    repository's CSS and the CSS it imports from npm packages (`tailwindcss`),
+ *    with the one plugin apps/web/postcss.config.mjs names; no code of ours
+ *    that ships or that CI runs outside the tests imports postcss, and the
+ *    copies with an advisory are the ones next and @expo/metro-config pin.
+ * What npm audit itself reports is compared with a list by
+ * scripts/check-npm-audit.mjs (check-npm-audit.test.ts), not here.
  * These tests read text: the end of that ROADMAP row lists the forms the reviews
  * found that they do not see, and the list is not complete.
  */
@@ -412,12 +416,13 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     return undefined;
   }
 
-  it("reads the four workflows, their two actions and their commands", () => {
+  it("reads the five workflows, their two actions and their commands", () => {
     expect(CI_FILES).toEqual([
       ".github/workflows/ci.yml",
       ".github/workflows/db-dev-sync.yml",
       ".github/workflows/db-drift-check.yml",
       ".github/workflows/db-remote-sync.yml",
+      ".github/workflows/npm-audit.yml",
       ".github/actions/pr-images/action.yml",
       ".github/actions/supabase-images/action.yml",
     ]);
@@ -859,6 +864,68 @@ describe("Prisma CLI: in neither production image", () => {
     }
     // The same walk does reach the CLI from the web, through @prisma/client's peer.
     expect(productionClosure("apps/web").has("node_modules/prisma")).toBe(true);
+  });
+});
+
+describe("postcss inside next: it reads only the repository's CSS, through Next", () => {
+  // next 15 pins postcss 8.4.31 and runs it in `next build`. Its advisories
+  // need CSS, or a source map next to it, that an attacker wrote: here it
+  // reads the CSS of the repository and of tailwindcss. That stops holding
+  // if code of ours hands PostCSS a text at run time, such as the CSS of a
+  // tenant's theme, which today is written as a string and never parsed
+  // (apps/web/src/lib/theme/css.ts).
+  const POSTCSS_IMPORT = /["'`]postcss(?:\/[^"'`]*)?["'`]/;
+  const isSource = (file: string) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);
+  // A test may parse CSS with it: tests run in CI on the repository's own files and are in no image.
+  const isTest = (file: string) => /(?:^|\/)(?:__tests__|e2e)\//.test(file) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file);
+  const SOURCES = files("apps", "packages", "scripts", "load").filter((file) => isSource(file) && !isTest(file));
+  // First version without an advisory: they reach 8.5.22.
+  const FIXED = [8, 5, 23];
+  const isAffected = (version: string | undefined) => {
+    const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? "")?.slice(1).map(Number);
+    // A version this cannot read counts as affected.
+    if (!parts) return true;
+    for (let i = 0; i < 3; i++) if (parts[i] !== FIXED[i]) return parts[i] < FIXED[i];
+    return false;
+  };
+
+  it("recognises an import of postcss and an affected version", () => {
+    for (const line of ['import postcss from "postcss";', "const postcss = require('postcss')", 'await import("postcss/lib/parser")', "load(`postcss`)"]) {
+      expect(line, line).toMatch(POSTCSS_IMPORT);
+    }
+    for (const line of ['plugins: { "@tailwindcss/postcss": {} }', 'import "postcss-nested";', "// postcss runs in next build"]) {
+      expect(line, line).not.toMatch(POSTCSS_IMPORT);
+    }
+    expect(["8.4.31", "8.4.49", "8.5.22", "7.0.39", undefined, "8.5.x"].map(isAffected)).toEqual([true, true, true, true, true, true]);
+    expect(["8.5.23", "8.5.35", "8.6.0", "9.0.0"].map(isAffected)).toEqual([false, false, false, false]);
+    expect(SOURCES).toEqual(expect.arrayContaining(["apps/web/postcss.config.mjs", "apps/web/src/lib/theme/css.ts", "apps/web/next.config.ts"]));
+    expect(SOURCES).not.toContain("apps/web/__tests__/static/font-size-density.test.ts");
+  });
+
+  it("no code that ships or that CI runs outside the tests imports postcss", () => {
+    expect(SOURCES.filter((file) => POSTCSS_IMPORT.test(read(file)))).toEqual([]);
+  });
+
+  it("Next loads one plugin into it, tailwind's", async () => {
+    const config = (await import(path.join(REPO, "apps/web/postcss.config.mjs"))) as { default: { plugins: Record<string, unknown> } };
+    expect(config.default).toEqual({ plugins: { "@tailwindcss/postcss": {} } });
+    // A "postcss" key in a package.json wins over the config file (next/dist/lib/find-config.js), so there is none.
+    expect(MANIFESTS.filter((file) => "postcss" in (JSON.parse(read(file)) as Record<string, unknown>))).toEqual([]);
+    // The only PostCSS config of the repository: another one would load other plugins.
+    expect(files("apps", "packages").filter((file) => /(?:^|\/)\.?postcss(?:rc|\.config)[^/]*$/.test(file))).toEqual(["apps/web/postcss.config.mjs"]);
+  });
+
+  it("the copies with an advisory are the ones next and @expo/metro-config pin", () => {
+    expect(
+      copies("postcss")
+        .filter(({ version }) => isAffected(version))
+        .map(({ entry, dependents }) => ({ entry, dependents })),
+    ).toEqual([
+      { entry: "apps/web/node_modules/next/node_modules/postcss", dependents: ["apps/web/node_modules/next"] },
+      { entry: "node_modules/@expo/metro-config/node_modules/postcss", dependents: ["node_modules/@expo/metro-config"] },
+    ]);
+    // The copy the web declares, which @tailwindcss/postcss runs on, has no advisory.
+    expect(isAffected(LOCK["node_modules/postcss"]?.version)).toBe(false);
   });
 });
 
