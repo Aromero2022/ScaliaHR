@@ -48,6 +48,12 @@ describe("the moments of a screen reader's transcript", () => {
     ["a year of another century", "29 dic 1926, 3:08 p.m."],
     ["two spaces", "29 dic 2026,  3:08 p.m."],
     ["a letter right before", "x29 dic 2026, 3:08 p.m."],
+    ["a day with a zero before", "09 dic 2026, 3:08 p.m."],
+    ["an hour with a zero before", "29 dic 2026, 03:08 p.m."],
+    ["a minute of one digit", "29 dic 2026, 3:8 p.m."],
+    ["a month that is not one", "29 abc 2026, 3:08 p.m."],
+    ["other characters for the dots", "29 dic 2026, 3:08 pxmx"],
+    ["no comma", "29 dic 2026 3:08 p.m."],
     ["a letter right after", "29 dic 2026, 3:08 p.m.x"],
   ])("leaves %s as said", (_what, said) => {
     for (const name of SCREENS_WITH_A_MOMENT) expect(withStableMoments(name, said)).toBe(said);
