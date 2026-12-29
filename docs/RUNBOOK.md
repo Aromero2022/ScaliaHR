@@ -441,6 +441,21 @@ Teclas básicas. La tecla NVDA es Insert, o Bloq Mayús con la distribución de 
 
 Las pruebas con lector virtual no cubren dos de estos puntos, que quedan para esta pasada: que Tab no salga del diálogo «Más» y el sidebar contraído (recorren el sidebar expandido).
 
+**Transcripciones del lector de pantalla** (desde el 2026-12-29). `scripts/a11y/transcripts` dice, pantalla por pantalla, lo que oye el lector virtual, y sirve de referencia para esta pasada. El e2e compara cada una con lo que el lector dice en esa corrida y falla si no coinciden, también en CI.
+
+- **Si la prueba falla:** lee la diferencia. Si es un cambio querido de la app o del seed, regenera; si se perdió un nombre o cambió un rol, es un fallo de accesibilidad y se corrige la app.
+- **Regenerar:** con la base recién reiniciada y la imagen de producción. Revisa el cambio de cada archivo antes del commit.
+
+```bash
+npx --yes supabase@3.6.0 db reset --local && SCALIA_TEST_WEB_PROCESS_HEADER=1 npm run local:up
+```
+
+```bash
+UPDATE_A11Y_TRANSCRIPTS=1 npm run e2e -- a11y-lector-virtual admin-company-settings admin-configure-objects password-change
+```
+
+- **La fecha y la hora** en que llegó una solicitud cambian solas en cada corrida. En `tomar-accion` y `mis-pendientes`, y solo ahí, se guardan como `[día] [mes] [año], [hora]:[minutos] [a.m. o p.m.]`: NVDA debe leer en ese lugar una fecha con ese formato, como «29 dic 2026, 3:08 p.m.». Todo lo demás se guarda tal como se oye.
+
 ### 12.4 Desde un teléfono
 
 Hoy la app local solo se abre en `localhost`. Desde otra máquina de la wifi no carga, por cuatro motivos:

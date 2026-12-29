@@ -13,13 +13,13 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  heading, Roles de Permiso (5), level 2
+  heading, Roles de Permiso (6), level 2
 » siguiente elemento
   button, Nuevo Rol
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 5
+  listitem, level 1, position 1, set size 6
 » siguiente elemento
   button, [e2e] Arrastre de campos Sin descripción 4 permisos 1 asignación, not expanded
 » siguiente elemento
@@ -33,9 +33,25 @@
 » siguiente elemento
   end of button, [e2e] Arrastre de campos Sin descripción 4 permisos 1 asignación, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 5
+  end of listitem, level 1, position 1, set size 6
 » siguiente elemento
-  listitem, level 1, position 2, set size 5
+  listitem, level 1, position 2, set size 6
+» siguiente elemento
+  button, [e2e] Tema de la empresa Sin descripción 1 permiso 1 asignación, not expanded
+» siguiente elemento
+  [e2e] Tema de la empresa
+» siguiente elemento
+  Sin descripción
+» siguiente elemento
+  1 permiso
+» siguiente elemento
+  1 asignación
+» siguiente elemento
+  end of button, [e2e] Tema de la empresa Sin descripción 1 permiso 1 asignación, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 6
+» siguiente elemento
+  listitem, level 1, position 3, set size 6
 » siguiente elemento
   button, Employee (Self-Service) View own profile, goals, feedback and skills 9 permisos 1 asignación, not expanded
 » siguiente elemento
@@ -49,11 +65,11 @@
 » siguiente elemento
   end of button, Employee (Self-Service) View own profile, goals, feedback and skills 9 permisos 1 asignación, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 5
+  end of listitem, level 1, position 3, set size 6
 » siguiente elemento
-  listitem, level 1, position 3, set size 5
+  listitem, level 1, position 4, set size 6
 » siguiente elemento
-  button, HR Administrator Administrador Full access to all HR modules and configuration 32 permisos 1 asignación, not expanded
+  button, HR Administrator Administrador Full access to all HR modules and configuration 33 permisos 1 asignación, not expanded
 » siguiente elemento
   HR Administrator
 » siguiente elemento
@@ -61,15 +77,15 @@
 » siguiente elemento
   Full access to all HR modules and configuration
 » siguiente elemento
-  32 permisos
+  33 permisos
 » siguiente elemento
   1 asignación
 » siguiente elemento
-  end of button, HR Administrator Administrador Full access to all HR modules and configuration 32 permisos 1 asignación, not expanded
+  end of button, HR Administrator Administrador Full access to all HR modules and configuration 33 permisos 1 asignación, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 5
+  end of listitem, level 1, position 4, set size 6
 » siguiente elemento
-  listitem, level 1, position 4, set size 5
+  listitem, level 1, position 5, set size 6
 » siguiente elemento
   button, Manager View and manage direct reports 10 permisos 1 asignación, not expanded
 » siguiente elemento
@@ -83,17 +99,17 @@
 » siguiente elemento
   end of button, Manager View and manage direct reports 10 permisos 1 asignación, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 4, set size 5
+  end of listitem, level 1, position 5, set size 6
 » siguiente elemento
-  listitem, level 1, position 5, set size 5
+  listitem, level 1, position 6, set size 6
 » siguiente elemento
-  button, Owner Administrador Tenant owner with full control 34 permisos 1 asignación, not expanded
+  button, Owner Administrador Tenant owner with full control 35 permisos 1 asignación, not expanded
 » activar
   (nada)
 » elemento anterior
-  listitem, level 1, position 5, set size 5
+  listitem, level 1, position 6, set size 6
 » siguiente elemento
-  button, Owner Administrador Tenant owner with full control 34 permisos 1 asignación, 1 control, expanded
+  button, Owner Administrador Tenant owner with full control 35 permisos 1 asignación, 1 control, expanded
 » siguiente elemento
   Owner
 » siguiente elemento
@@ -101,219 +117,225 @@
 » siguiente elemento
   Tenant owner with full control
 » siguiente elemento
-  34 permisos
+  35 permisos
 » siguiente elemento
   1 asignación
 » siguiente elemento
-  end of button, Owner Administrador Tenant owner with full control 34 permisos 1 asignación, 1 control, expanded
+  end of button, Owner Administrador Tenant owner with full control 35 permisos 1 asignación, 1 control, expanded
 » siguiente elemento
   heading, Permisos, level 3
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 2, position 1, set size 34
+  listitem, level 2, position 1, set size 35
 » siguiente elemento
   Acceder a Administración
 » siguiente elemento
-  end of listitem, level 2, position 1, set size 34
+  end of listitem, level 2, position 1, set size 35
 » siguiente elemento
-  listitem, level 2, position 2, set size 34
+  listitem, level 2, position 2, set size 35
 » siguiente elemento
   Administrar la facturación
 » siguiente elemento
-  end of listitem, level 2, position 2, set size 34
+  end of listitem, level 2, position 2, set size 35
 » siguiente elemento
-  listitem, level 2, position 3, set size 34
+  listitem, level 2, position 3, set size 35
 » siguiente elemento
   Cambiar la zona horaria y el idioma de la empresa
 » siguiente elemento
-  end of listitem, level 2, position 3, set size 34
+  end of listitem, level 2, position 3, set size 35
 » siguiente elemento
-  listitem, level 2, position 4, set size 34
+  listitem, level 2, position 4, set size 35
 » siguiente elemento
   Administrar la configuración del sistema
 » siguiente elemento
-  end of listitem, level 2, position 4, set size 34
+  end of listitem, level 2, position 4, set size 35
 » siguiente elemento
-  listitem, level 2, position 5, set size 34
+  listitem, level 2, position 5, set size 35
 » siguiente elemento
   Cambiar la política de contraseña y MFA, y pedir a todos cambiar de contraseña
 » siguiente elemento
-  end of listitem, level 2, position 5, set size 34
+  end of listitem, level 2, position 5, set size 35
 » siguiente elemento
-  listitem, level 2, position 6, set size 34
+  listitem, level 2, position 6, set size 35
 » siguiente elemento
   Activar y desactivar módulos
 » siguiente elemento
-  end of listitem, level 2, position 6, set size 34
+  end of listitem, level 2, position 6, set size 35
 » siguiente elemento
-  listitem, level 2, position 7, set size 34
+  listitem, level 2, position 7, set size 35
 » siguiente elemento
   Configurar los avisos de la empresa
 » siguiente elemento
-  end of listitem, level 2, position 7, set size 34
+  end of listitem, level 2, position 7, set size 35
 » siguiente elemento
-  listitem, level 2, position 8, set size 34
+  listitem, level 2, position 8, set size 35
 » siguiente elemento
   Configurar los objetos y Employee Central
 » siguiente elemento
-  end of listitem, level 2, position 8, set size 34
+  end of listitem, level 2, position 8, set size 35
 » siguiente elemento
-  listitem, level 2, position 9, set size 34
+  listitem, level 2, position 9, set size 35
 » siguiente elemento
   Gestionar grupos de permisos
 » siguiente elemento
-  end of listitem, level 2, position 9, set size 34
+  end of listitem, level 2, position 9, set size 35
 » siguiente elemento
-  listitem, level 2, position 10, set size 34
+  listitem, level 2, position 10, set size 35
 » siguiente elemento
   Editar las picklists y sus valores
 » siguiente elemento
-  end of listitem, level 2, position 10, set size 34
+  end of listitem, level 2, position 10, set size 35
 » siguiente elemento
-  listitem, level 2, position 11, set size 34
+  listitem, level 2, position 11, set size 35
 » siguiente elemento
   Gestionar roles de permisos
 » siguiente elemento
-  end of listitem, level 2, position 11, set size 34
+  end of listitem, level 2, position 11, set size 35
 » siguiente elemento
-  listitem, level 2, position 12, set size 34
+  listitem, level 2, position 12, set size 35
 » siguiente elemento
   Administrar los datos de la empresa
 » siguiente elemento
-  end of listitem, level 2, position 12, set size 34
+  end of listitem, level 2, position 12, set size 35
 » siguiente elemento
-  listitem, level 2, position 13, set size 34
+  listitem, level 2, position 13, set size 35
+» siguiente elemento
+  Cambiar y publicar el tema de la empresa y su inicio de sesión
+» siguiente elemento
+  end of listitem, level 2, position 13, set size 35
+» siguiente elemento
+  listitem, level 2, position 14, set size 35
 » siguiente elemento
   Desbloquear cuentas de usuario
 » siguiente elemento
-  end of listitem, level 2, position 13, set size 34
+  end of listitem, level 2, position 14, set size 35
 » siguiente elemento
-  listitem, level 2, position 14, set size 34
+  listitem, level 2, position 15, set size 35
 » siguiente elemento
   Configurar los workflows y reasignar sus pasos
 » siguiente elemento
-  end of listitem, level 2, position 14, set size 34
+  end of listitem, level 2, position 15, set size 35
 » siguiente elemento
-  listitem, level 2, position 15, set size 34
+  listitem, level 2, position 16, set size 35
 » siguiente elemento
   Restablecer el acceso de otras personas
 » siguiente elemento
-  end of listitem, level 2, position 15, set size 34
+  end of listitem, level 2, position 16, set size 35
 » siguiente elemento
-  listitem, level 2, position 16, set size 34
+  listitem, level 2, position 17, set size 35
 » siguiente elemento
   Ver la bitácora de auditoría
 » siguiente elemento
-  end of listitem, level 2, position 16, set size 34
+  end of listitem, level 2, position 17, set size 35
 » siguiente elemento
-  listitem, level 2, position 17, set size 34
+  listitem, level 2, position 18, set size 35
 » siguiente elemento
   Ver permisos de usuario
 » siguiente elemento
-  end of listitem, level 2, position 17, set size 34
+  end of listitem, level 2, position 18, set size 35
 » siguiente elemento
-  listitem, level 2, position 18, set size 34
+  listitem, level 2, position 19, set size 35
 » siguiente elemento
   Atender solicitudes ARCO
 » siguiente elemento
-  end of listitem, level 2, position 18, set size 34
+  end of listitem, level 2, position 19, set size 35
 » siguiente elemento
-  listitem, level 2, position 19, set size 34
+  listitem, level 2, position 20, set size 35
 » siguiente elemento
   Editar la compensación
 » siguiente elemento
-  end of listitem, level 2, position 19, set size 34
+  end of listitem, level 2, position 20, set size 35
 » siguiente elemento
-  listitem, level 2, position 20, set size 34
+  listitem, level 2, position 21, set size 35
 » siguiente elemento
   Editar expedientes de empleados
 » siguiente elemento
-  end of listitem, level 2, position 20, set size 34
+  end of listitem, level 2, position 21, set size 35
 » siguiente elemento
-  listitem, level 2, position 21, set size 34
+  listitem, level 2, position 22, set size 35
 » siguiente elemento
   Ver expedientes de empleados
 » siguiente elemento
-  end of listitem, level 2, position 21, set size 34
+  end of listitem, level 2, position 22, set size 35
 » siguiente elemento
-  listitem, level 2, position 22, set size 34
+  listitem, level 2, position 23, set size 35
 » siguiente elemento
   Editar los motivos del evento
 » siguiente elemento
-  end of listitem, level 2, position 22, set size 34
+  end of listitem, level 2, position 23, set size 35
 » siguiente elemento
-  listitem, level 2, position 23, set size 34
+  listitem, level 2, position 24, set size 35
 » siguiente elemento
   Administrar la estructura de puestos
 » siguiente elemento
-  end of listitem, level 2, position 23, set size 34
+  end of listitem, level 2, position 24, set size 35
 » siguiente elemento
-  listitem, level 2, position 24, set size 34
+  listitem, level 2, position 25, set size 35
 » siguiente elemento
   Administrar la estructura organizacional
 » siguiente elemento
-  end of listitem, level 2, position 24, set size 34
+  end of listitem, level 2, position 25, set size 35
 » siguiente elemento
-  listitem, level 2, position 25, set size 34
+  listitem, level 2, position 26, set size 35
 » siguiente elemento
   Administrar puestos
 » siguiente elemento
-  end of listitem, level 2, position 25, set size 34
+  end of listitem, level 2, position 26, set size 35
 » siguiente elemento
-  listitem, level 2, position 26, set size 34
+  listitem, level 2, position 27, set size 35
 » siguiente elemento
   Ver la compensación
 » siguiente elemento
-  end of listitem, level 2, position 26, set size 34
+  end of listitem, level 2, position 27, set size 35
 » siguiente elemento
-  listitem, level 2, position 27, set size 34
+  listitem, level 2, position 28, set size 35
 » siguiente elemento
   Administrar planes de objetivos
 » siguiente elemento
-  end of listitem, level 2, position 27, set size 34
+  end of listitem, level 2, position 28, set size 35
 » siguiente elemento
-  listitem, level 2, position 28, set size 34
+  listitem, level 2, position 29, set size 35
 » siguiente elemento
   Administrar planes de sucesión
 » siguiente elemento
-  end of listitem, level 2, position 28, set size 34
+  end of listitem, level 2, position 29, set size 35
 » siguiente elemento
-  listitem, level 2, position 29, set size 34
+  listitem, level 2, position 30, set size 35
 » siguiente elemento
   Editar habilidades de empleados
 » siguiente elemento
-  end of listitem, level 2, position 29, set size 34
+  end of listitem, level 2, position 30, set size 35
 » siguiente elemento
-  listitem, level 2, position 30, set size 34
+  listitem, level 2, position 31, set size 35
 » siguiente elemento
   Ver habilidades de empleados
 » siguiente elemento
-  end of listitem, level 2, position 30, set size 34
+  end of listitem, level 2, position 31, set size 35
 » siguiente elemento
-  listitem, level 2, position 31, set size 34
+  listitem, level 2, position 32, set size 35
 » siguiente elemento
   Editar requisitos de puestos
 » siguiente elemento
-  end of listitem, level 2, position 31, set size 34
+  end of listitem, level 2, position 32, set size 35
 » siguiente elemento
-  listitem, level 2, position 32, set size 34
+  listitem, level 2, position 33, set size 35
 » siguiente elemento
   Ver requisitos de puestos
 » siguiente elemento
-  end of listitem, level 2, position 32, set size 34
+  end of listitem, level 2, position 33, set size 35
 » siguiente elemento
-  listitem, level 2, position 33, set size 34
+  listitem, level 2, position 34, set size 35
 » siguiente elemento
   Editar el catálogo de habilidades
 » siguiente elemento
-  end of listitem, level 2, position 33, set size 34
+  end of listitem, level 2, position 34, set size 35
 » siguiente elemento
-  listitem, level 2, position 34, set size 34
+  listitem, level 2, position 35, set size 35
 » siguiente elemento
   Ver el catálogo de habilidades
 » siguiente elemento
-  end of listitem, level 2, position 34, set size 34
+  end of listitem, level 2, position 35, set size 35
 » siguiente elemento
   end of list
 » siguiente elemento

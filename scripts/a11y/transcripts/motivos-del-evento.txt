@@ -49,6 +49,42 @@
 » siguiente elemento
   rowgroup
 » siguiente elemento
+  row, Abrir [e2e] Cambio con aprobación E2E_APROBACION Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir [e2e] Cambio con aprobación
+» siguiente elemento
+  link, Abrir [e2e] Cambio con aprobación
+» siguiente elemento
+  [e2e] Cambio con aprobación
+» siguiente elemento
+  end of link, Abrir [e2e] Cambio con aprobación
+» siguiente elemento
+  end of cell, Abrir [e2e] Cambio con aprobación
+» siguiente elemento
+  cell, E2E_APROBACION
+» siguiente elemento
+  code
+» siguiente elemento
+  E2E_APROBACION
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, E2E_APROBACION
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir [e2e] Cambio con aprobación E2E_APROBACION Activo 1900-01-01 – Sin fin
+» siguiente elemento
   row, Abrir [e2e] Prueba de guardado con datos demo E2E_GUARDADO Activo 1900-01-01 – Sin fin
 » siguiente elemento
   cell, Abrir [e2e] Prueba de guardado con datos demo
