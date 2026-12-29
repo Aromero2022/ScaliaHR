@@ -897,3 +897,24 @@ Cuatro cuidados:
 | La app no acepta el código, o pide configurar la verificación otra vez | Revisa que la abriste dentro del escritorio, en `http://localhost:3000`. Si es así, espera el siguiente código de tu teléfono. |
 | GitHub dice que se acabó tu cuota | Elimina los Codespaces que no uses. Las horas se renuevan el mes siguiente. |
 | Otro error | Copia el mensaje completo, sin contraseñas, y pide ayuda. |
+
+## 16. npm audit: el control semanal y la lista de avisos aceptados (D33)
+
+El workflow «npm audit» compara `npm audit` con `.github/npm-audit-accepted.json`. Corre en los PR que cambian un `package.json`, `package-lock.json` o el propio control, y cada lunes en `main`. Si la corrida del lunes falla, abre el issue «npm audit: the weekly check failed» o agrega un comentario al que esté abierto.
+
+Para correrlo en tu máquina, desde la raíz del repo:
+
+```bash
+node scripts/check-npm-audit.mjs
+```
+
+### 16.1 Qué significa cada rojo
+
+- «finding that is not on the accepted list» o «advisory … is not on the accepted list»: hay un aviso alto o crítico nuevo. Primero se busca una versión que lo corrija sin salto mayor y se sube solo esa entrada del lockfile (`npm update <paquete> --package-lock-only`, con el npm del `packageManager`). Si no existe, se clasifica (workspace, si llega a producción, por qué no es explotable aquí, en qué fase se corrige) y se agrega su entrada a la lista en un PR, con la fila «Cadena de suministro de npm» del ROADMAP actualizada. Nunca `npm audit fix --force`, y ningún `overrides` sin su motivo escrito en esa fila.
+- «npm audit no longer reports it»: el aviso ya se corrigió o se retiró. Se borra la entrada, o el id, de la lista.
+- «its review date … has passed»: toca volver a leer la entrada. Si el motivo sigue siendo cierto, se pone una fecha nueva; si no, se corrige el paquete.
+- «The npm audit check could not finish»: `npm audit` falló o respondió algo que el script no entiende (el registro caído, por ejemplo). No dice nada sobre los avisos: se vuelve a correr.
+
+### 16.2 El issue
+
+El issue no se cierra solo. Cuando la corrida del lunes vuelve a verde, se cierra a mano. Mientras siga abierto, cada lunes en rojo le agrega un comentario en lugar de abrir otro.

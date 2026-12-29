@@ -1,0 +1,360 @@
+{
+  "entries": [
+    {
+      "package": "tar",
+      "advisories": [
+        "GHSA-34x7-hfp2-rc4v",
+        "GHSA-8qq5-rm4j-mr97",
+        "GHSA-83g3-92jg-28cx",
+        "GHSA-qffp-2rhf-9h96",
+        "GHSA-9ppj-qmqm-q256",
+        "GHSA-r6q2-hw4h-h46w",
+        "GHSA-vmf3-w455-68vh",
+        "GHSA-w8wr-v893-vjvp",
+        "GHSA-23hp-3jrh-7fpw",
+        "GHSA-8x88-c5mf-7j5w",
+        "GHSA-gvwx-54wh-qm9j",
+        "GHSA-r292-9mhp-454m",
+        "GHSA-mhqm-9wj8-w7r4",
+        "GHSA-hqgx-p3r3-2cfg",
+        "GHSA-gvrf-jx37-rjv5",
+        "GHSA-wpwg-r92p-fjjh",
+        "GHSA-qv2w-fc3h-pm27",
+        "GHSA-mpg7-vg3p-wc3m",
+        "GHSA-ffhw-4r4q-5cwv",
+        "GHSA-7c32-79xj-j3jp",
+        "GHSA-xm6h-2993-3ch9",
+        "GHSA-9hmx-4f52-v64x",
+        "GHSA-5qxq-cgm8-6j7r",
+        "GHSA-343g-5v7x-x325",
+        "GHSA-9239-v992-p74f"
+      ],
+      "workspace": "mobile",
+      "reason": "Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/cli",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/config, @expo/config-plugins, @expo/metro-config, @expo/plist, @expo/prebuild-config, @expo/rudder-sdk-node, cacache, glob, tar. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@xmldom/xmldom",
+      "advisories": [
+        "GHSA-wh4c-j3r5-mjhp",
+        "GHSA-2v35-w6hq-6mfw",
+        "GHSA-f6ww-3ggp-fr8h",
+        "GHSA-x6wf-f3px-wcqx",
+        "GHSA-j759-j44w-7fr8",
+        "GHSA-6gmq-8vp8-gcm6",
+        "GHSA-w2rr-34g9-rvrj",
+        "GHSA-4w3w-2rp5-g8jm",
+        "GHSA-c7q8-3ch8-vqpv",
+        "GHSA-27p8-2357-5qqv",
+        "GHSA-6h8r-xr42-gp59",
+        "GHSA-8344-3jmq-59r6",
+        "GHSA-x4fp-j954-r2f4",
+        "GHSA-965w-775f-mr7g",
+        "GHSA-93r5-fhx6-vmg9"
+      ],
+      "workspace": "mobile",
+      "reason": "Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "cacache",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de glob, tar. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "image-size",
+      "advisories": [
+        "GHSA-5p2g-fcmc-qvqq",
+        "GHSA-w3rx-r6r6-pgpr"
+      ],
+      "workspace": "mobile",
+      "reason": "Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/bunyan",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de uuid. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/config",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/config-plugins, glob, sucrase. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/config-plugins",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/plist, glob, xcode. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/metro-config",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/config, glob, postcss. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/plist",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @xmldom/xmldom. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/prebuild-config",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/config, @expo/config-plugins. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@expo/rudder-sdk-node",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/bunyan, uuid. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "expo",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/cli, @expo/config, @expo/config-plugins, @expo/metro-config, expo-asset, expo-constants. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "expo-asset",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de expo-constants. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "expo-constants",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/config. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "expo-router",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de expo-constants, semver. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "glob",
+      "advisories": [
+        "GHSA-3g3m-2fjr-6pw4"
+      ],
+      "workspace": "mobile",
+      "reason": "Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "minimatch",
+      "advisories": [
+        "GHSA-g3hv-75wg-m249",
+        "GHSA-c859-jr93-m5j4"
+      ],
+      "workspace": "mobile",
+      "reason": "Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "semver",
+      "advisories": [
+        "GHSA-rfgr-cjwv-66j6"
+      ],
+      "workspace": "mobile",
+      "reason": "Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "sucrase",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de glob. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "uuid",
+      "advisories": [
+        "GHSA-w5hq-g745-h8pq"
+      ],
+      "workspace": "mobile",
+      "reason": "Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "xcode",
+      "advisories": [],
+      "workspace": "mobile",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de uuid. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@react-email/components",
+      "advisories": [],
+      "workspace": "email (corre en el worker)",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @react-email/render. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la alcanza (npm-audit-open-findings.test.ts). No existe una versión de @react-email/components que la corrija.",
+      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@react-email/render",
+      "advisories": [],
+      "workspace": "email (corre en el worker)",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de html-to-text. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la alcanza (npm-audit-open-findings.test.ts). No existe una versión de @react-email/components que la corrija.",
+      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "domutils",
+      "advisories": [
+        "GHSA-42h4-gpjh-8xhf",
+        "GHSA-qx47-vpjg-465w",
+        "GHSA-f3vc-4w2g-4762",
+        "GHSA-5pwf-qwq7-cwxj",
+        "GHSA-pvqx-4ghw-x6gp",
+        "GHSA-67qx-9g9r-35qr"
+      ],
+      "workspace": "email (corre en el worker)",
+      "reason": "La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la alcanza (npm-audit-open-findings.test.ts). No existe una versión de @react-email/components que la corrija.",
+      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "html-to-text",
+      "advisories": [],
+      "workspace": "email (corre en el worker)",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de htmlparser2. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la alcanza (npm-audit-open-findings.test.ts). No existe una versión de @react-email/components que la corrija.",
+      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "htmlparser2",
+      "advisories": [],
+      "workspace": "email (corre en el worker)",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de domutils. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la alcanza (npm-audit-open-findings.test.ts). No existe una versión de @react-email/components que la corrija.",
+      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@prisma/config",
+      "advisories": [],
+      "workspace": "raíz (CLI de Prisma)",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de deepmerge-ts. La CLI de Prisma corre en el CI y en la etapa de build de la imagen del web, con nuestra propia configuración, y no queda en ninguna imagen de producción: el CI la busca en las dos (npm-audit-open-findings.test.ts).",
+      "phase": "Migración a Prisma 7 en un PR propio; a más tardar en la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "deepmerge-ts",
+      "advisories": [
+        "GHSA-ggr8-5vv4-36mx"
+      ],
+      "workspace": "raíz (CLI de Prisma)",
+      "reason": "La CLI de Prisma corre en el CI y en la etapa de build de la imagen del web, con nuestra propia configuración, y no queda en ninguna imagen de producción: el CI la busca en las dos (npm-audit-open-findings.test.ts).",
+      "phase": "Migración a Prisma 7 en un PR propio; a más tardar en la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "prisma",
+      "advisories": [],
+      "workspace": "raíz (CLI de Prisma)",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @prisma/config. La CLI de Prisma corre en el CI y en la etapa de build de la imagen del web, con nuestra propia configuración, y no queda en ninguna imagen de producción: el CI la busca en las dos (npm-audit-open-findings.test.ts).",
+      "phase": "Migración a Prisma 7 en un PR propio; a más tardar en la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "postcss",
+      "advisories": [
+        "GHSA-qx2v-qp2m-jg93",
+        "GHSA-6g55-p6wh-862q",
+        "GHSA-fxqj-rqcc-2cmp",
+        "GHSA-r28c-9q8g-f849"
+      ],
+      "workspace": "web (y la copia de @expo/metro-config, de mobile)",
+      "reason": "next 15 fija postcss 8.4.31 exacto y lo corre dentro de `next build` sobre el CSS del repositorio y el de tailwindcss; ningún código nuestro lo llama y el CSS del tema de un tenant no pasa por PostCSS (npm-audit-open-findings.test.ts). Sus archivos sí quedan en la imagen del web.",
+      "phase": "Al subir next en un PR propio, cuando Next publique la corrección; a más tardar en la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "next",
+      "advisories": [],
+      "workspace": "web (y la copia de @expo/metro-config, de mobile)",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de postcss. next 15 fija postcss 8.4.31 exacto y lo corre dentro de `next build` sobre el CSS del repositorio y el de tailwindcss; ningún código nuestro lo llama y el CSS del tema de un tenant no pasa por PostCSS (npm-audit-open-findings.test.ts). Sus archivos sí quedan en la imagen del web.",
+      "phase": "Al subir next en un PR propio, cuando Next publique la corrección; a más tardar en la Fase 23",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "tinypool",
+      "advisories": [
+        "GHSA-5gmw-xhrv-c9v3",
+        "GHSA-85c8-ppgw-ccpr"
+      ],
+      "workspace": "web, worker, email y storage (solo desarrollo y CI)",
+      "reason": "Vitest corre en el CI y en desarrollo sin abrir un servidor: sin --ui, --api ni modo navegador, y sin @vitest/ui ni @vitest/browser instalados (npm-audit-open-findings.test.ts). No está en ninguna imagen.",
+      "phase": "Migración a Vitest 5 de las cuatro suites, PR 12 de la Fase 11",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "vitest",
+      "advisories": [
+        "GHSA-82fw-gwwq-j7x9"
+      ],
+      "workspace": "web, worker, email y storage (solo desarrollo y CI)",
+      "reason": "Vitest corre en el CI y en desarrollo sin abrir un servidor: sin --ui, --api ni modo navegador, y sin @vitest/ui ni @vitest/browser instalados (npm-audit-open-findings.test.ts). No está en ninguna imagen.",
+      "phase": "Migración a Vitest 5 de las cuatro suites, PR 12 de la Fase 11",
+      "reviewBy": "2027-03-29"
+    },
+    {
+      "package": "@vitest/mocker",
+      "advisories": [
+        "GHSA-82fw-gwwq-j7x9",
+        "GHSA-qxg6-89mg-rqv8"
+      ],
+      "workspace": "web, worker, email y storage (solo desarrollo y CI)",
+      "reason": "Vitest corre en el CI y en desarrollo sin abrir un servidor: sin --ui, --api ni modo navegador, y sin @vitest/ui ni @vitest/browser instalados (npm-audit-open-findings.test.ts). No está en ninguna imagen.",
+      "phase": "Migración a Vitest 5 de las cuatro suites, PR 12 de la Fase 11",
+      "reviewBy": "2027-03-29"
+    }
+  ]
+}

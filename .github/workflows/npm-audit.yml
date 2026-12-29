@@ -1,0 +1,101 @@
+name: "npm audit"
+
+# D33, note of 2026-12-29: red when npm audit reports a high or critical
+# finding that .github/npm-audit-accepted.json does not have, when that list
+# has an entry npm audit no longer reports, when the review date of an entry
+# has passed, and when npm audit cannot be read. It runs on the pull requests
+# that change a package.json, the lockfile or this check, and once a week on
+# main, because an advisory can be published against a lockfile nobody touched.
+# The weekly run, when it fails, opens an issue or adds a comment to the one
+# that is open. It holds no secret: the issue is written with the workflow's
+# own token.
+on:
+  pull_request:
+    paths:
+      - "package.json"
+      - "**/package.json"
+      - "package-lock.json"
+      - "scripts/check-npm-audit.mjs"
+      - ".github/npm-audit-accepted.json"
+      - ".github/workflows/npm-audit.yml"
+  schedule:
+    - cron: "23 14 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: npm-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: "npm audit against the accepted list"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      report: ${{ steps.report.outputs.report }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # npm audit reads package-lock.json and asks the registry: nothing is
+      # installed, so no package's code runs in this job.
+      - name: Compare npm audit with the accepted list
+        run: node scripts/check-npm-audit.mjs --report "$RUNNER_TEMP/npm-audit-report.md"
+
+      - name: Keep the report for the issue
+        id: report
+        if: failure() && github.event_name == 'schedule'
+        run: |
+          delimiter="report_$(openssl rand -hex 16)"
+          {
+            echo "report<<$delimiter"
+            head -c 50000 "$RUNNER_TEMP/npm-audit-report.md"
+            echo
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+  # Only the weekly run writes an issue: on a pull request the red check is
+  # already in front of whoever opened it.
+  issue:
+    name: "Issue for a failed weekly run"
+    needs: audit
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open the issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "npm audit: the weekly check failed"
+          REPORT: ${{ needs.audit.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$RUNNER_TEMP/issue-body.md"
+          {
+            if [ -n "$REPORT" ]; then
+              printf '%s\n' "$REPORT"
+            else
+              echo "The weekly npm audit check failed and left no report."
+            fi
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "What to do is in docs/RUNBOOK.md, section 16."
+          } > "$body"
+          number="$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            gh issue create --title "$TITLE" --body-file "$body"
+          fi
