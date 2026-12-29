@@ -9,14 +9,15 @@
 // («polite: …»). The transcripts go to the artifacts, where the e2e's secret
 // scan reads them (scripts/e2e-accounts.mjs scan), and once the walk passed
 // the same text is compared with scripts/a11y/transcripts in the repository:
-// a difference fails the walk's test (save()). The phrases are the library's (English roles and states), so the tests' exact
+// a difference fails the walk's test (transcript-check.ts). The phrases are the library's (English roles and states), so the tests' exact
 // strings go with the pinned version in package.json.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { Virtual } from "@guidepup/virtual-screen-reader";
 import { artifactsDir } from "./env";
+import { settleTranscript } from "./transcript-check";
 import { withStableMoments } from "./transcript-dates";
 
 type Command = keyof Virtual["commands"];
@@ -27,9 +28,6 @@ type OrderWindow = { __scaliaOrden?: { events: string[]; observer: MutationObser
 
 /** scripts/a11y/transcripts, five folders up from this one. */
 export const REPO_TRANSCRIPTS = path.join(__dirname, "..", "..", "..", "..", "..", "scripts", "a11y", "transcripts");
-
-/** How to bring the repository's transcripts up to date (RUNBOOK, «Transcripciones del lector de pantalla»). */
-const UPDATE_HINT = "read the difference and, if it is meant, run the e2e with UPDATE_A11Y_TRANSCRIPTS=1 on a database just reset";
 
 let source: string | null = null;
 
@@ -219,23 +217,13 @@ export class VirtualReader {
     return withStableMoments(this.name, `${lines.join("\n")}\n`);
   }
 
-  /**
-   * Writes the transcript to the artifacts. When the walk passed, the repository's transcript must be this same text:
-   * a difference fails the test, so a change of what the reader says is seen in the pull request that makes it. With
-   * UPDATE_A11Y_TRANSCRIPTS=1 the repository's file is written instead of compared.
-   */
+  /** Writes the transcript to the artifacts and, when the walk passed, compares it with the repository's (transcript-check.ts). */
   save(passed: boolean): void {
     const text = this.transcript();
     const artifacts = path.join(artifactsDir(), "a11y", "transcripts");
     mkdirSync(artifacts, { recursive: true });
     writeFileSync(path.join(artifacts, `${this.name}.txt`), text);
-    if (!passed) return;
-    const committed = path.join(REPO_TRANSCRIPTS, `${this.name}.txt`);
-    if (process.env.UPDATE_A11Y_TRANSCRIPTS === "1") {
-      writeFileSync(committed, text);
-      return;
-    }
-    expect(text, `scripts/a11y/transcripts/${this.name}.txt is not what the reader says now: ${UPDATE_HINT}`).toBe(existsSync(committed) ? readFileSync(committed, "utf8") : "");
+    settleTranscript(path.join(REPO_TRANSCRIPTS, `${this.name}.txt`), text, passed);
   }
 
   /**

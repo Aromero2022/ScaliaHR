@@ -40,8 +40,21 @@ describe("the moments of a screen reader's transcript", () => {
     ["a day that does not exist", "32 dic 2026, 3:08 p.m."],
     ["another space before p.m.", "29 dic 2026, 3:08\u00A0p.m."],
     ["a time alone", "3:08 p.m."],
+    ["an hour past 12", "29 dic 2026, 13:08 p.m."],
+    ["a minute past 59", "29 dic 2026, 3:75 p.m."],
+    ["p.m. without its dots", "29 dic 2026, 3:08 pm"],
+    ["a month with a capital", "29 Dic 2026, 3:08 p.m."],
+    ["a four-letter September", "29 sept 2026, 3:08 p.m."],
+    ["a year of another century", "29 dic 1926, 3:08 p.m."],
+    ["two spaces", "29 dic 2026,  3:08 p.m."],
+    ["a letter right before", "x29 dic 2026, 3:08 p.m."],
+    ["a letter right after", "29 dic 2026, 3:08 p.m.x"],
   ])("leaves %s as said", (_what, said) => {
     for (const name of SCREENS_WITH_A_MOMENT) expect(withStableMoments(name, said)).toBe(said);
+  });
+
+  it("only two screens have a moment", () => {
+    expect(SCREENS_WITH_A_MOMENT).toEqual(["tomar-accion", "mis-pendientes"]);
   });
 
   it("leaves every other transcript as said, a moment included", () => {

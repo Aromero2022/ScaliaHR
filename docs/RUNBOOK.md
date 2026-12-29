@@ -455,6 +455,7 @@ UPDATE_A11Y_TRANSCRIPTS=1 npm run e2e -- a11y-lector-virtual admin-company-setti
 ```
 
 - **La fecha y la hora** en que llegó una solicitud cambian solas en cada corrida. En `tomar-accion` y `mis-pendientes`, y solo ahí, se guardan como `[día] [mes] [año], [hora]:[minutos] [a.m. o p.m.]`: NVDA debe leer en ese lugar una fecha con ese formato, como «29 dic 2026, 3:08 p.m.». Todo lo demás se guarda tal como se oye.
+- **Qué no va a coincidir con NVDA:** los datos son los del e2e (elementos `[e2e]` y sus conteos), no los de `demo:pasada`; los roles y estados están en inglés porque son los de la biblioteca; y `» Enter` actúa sobre el control que la prueba enfocó antes, que no siempre es el último que se leyó. Compara nombres, roles, estados y orden, no la pronunciación.
 
 ### 12.4 Desde un teléfono
 

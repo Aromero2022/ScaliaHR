@@ -2,7 +2,7 @@
 // the 9c's manual screen reader pass, walked with a virtual screen reader in
 // the app's real DOM (support/virtual-reader.ts), as a reader's user would:
 // next item, next heading, next landmark, Tab. Each walk saves what was
-// announced to the artifacts and, once it passed, to
+// announced to the artifacts and, once it passed, compares it with
 // scripts/a11y/transcripts/<name>.txt, and asserts what matters: every button
 // and link has a name (in what was said and in the page's accessibility
 // tree), nothing empty and nothing said twice by one step, the single
@@ -43,7 +43,7 @@ async function expectNamedControls(page: Page) {
 
 /**
  * Opens a page with the reader installed and walks it. The transcript always
- * goes to the artifacts, and to the repository only when the walk passed.
+ * goes to the artifacts and, when the walk passed, must be the repository's (support/transcript-check.ts).
  */
 async function walk(page: Page, name: string, path: string, width: number, steps: (reader: VirtualReader) => Promise<void>) {
   const problems = watchPage(page);
