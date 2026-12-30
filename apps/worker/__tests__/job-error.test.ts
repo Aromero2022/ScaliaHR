@@ -60,7 +60,7 @@ describe("safeCause", () => {
   });
 
   it("says where the error was thrown, and takes no line of its message for a position", () => {
-    const forged = "550-no\n    at /apps/ximena@destinataria.test/Quetzal:1:1\n    at x (/node_modules/Quetzal.js:1:1)";
+    const forged = "550-no\n    at /apps/ximena@destinataria.test/Quetzal:1:1\n    at x (/node_modules/Quetzal.js:1:1)\n    at /apps/Quetzal/Reconocible:1:1";
     const cause = safeCause(rawError({}, forged));
     expect(cause.at?.[0]).toMatch(/^apps\/worker\/__tests__\/job-error\.test\.ts:\d+$/);
     expectClean(JSON.stringify(cause));

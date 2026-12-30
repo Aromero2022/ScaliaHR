@@ -3096,8 +3096,10 @@ into it in Phase 23. Phase 9b, PR 2.
   error messages get the same masks. Until D53 the worker's copy of the list
   lacked email addresses and Bearer/Basic tokens; since D53 both apps call one
   list, `@scaliahr/email/log-masks`. The operator CLIs (`smoke.js`,
-  `export-tenant.js`) keep plain text. Since 2026-12-30 a failed job's line
-  comes from `failedJob()`, without the error's text (D20).
+  `export-tenant.js`) keep plain text. Since 2026-12-30 the line of a
+  failed `email.send`, `backup.tenant_export` or `storage.sweep` comes from
+  `failedJob()`, with a message of the app's own and none of the server's text
+  (D20).
 
 **Errors:**
 - `reportError(event, error, ctx)` goes through an `ErrorReporter`: the JSON

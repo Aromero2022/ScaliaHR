@@ -114,6 +114,14 @@ describe("what a failed handler throws and logs", () => {
     expect(`${line} ${(error as Error).stack}`).not.toMatch(/ximena|quetzal/i);
   });
 
+  it("a failed tenant export names its tenant in the log", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { work } = await handlers();
+    const tenantId = "a0000000-0000-0000-0000-000000000001";
+    await expect(work.get(QUEUES.tenantExport)!.handler([{ id: "exp-1", data: { tenantId } }])).rejects.toMatchObject({ name: "JobError", requestId: "exp-1" });
+    expect(JSON.parse(String(err.mock.calls[0][0]))).toMatchObject({ event: "job.failed", jobId: "exp-1", tenantId });
+  });
+
   it("a password reset carries the web's request id", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
