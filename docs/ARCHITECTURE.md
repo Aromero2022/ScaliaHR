@@ -13459,8 +13459,9 @@ on, and what has no module is off. Accepted by the user on 2026-12-29 (the
   answers for the tenant it receives, and the app passes the one of the
   verified token, never one from the request. An unknown tenant, a NULL or a
   module without a row is false; a name outside the enum is an error.
-  `rbp_module_active` and `tenant_module_flags` call it, with the same
-  signatures and grants; `rbp_context` does not change.
+  `rbp_module_active` and `tenant_module_flags` answer the same as it does,
+  with the same signatures and grants, but read the tenant's row themselves
+  (see Cost); `rbp_context` does not change.
 - **Unknown answers «no».** The module of a permission key is written in one
   place, `rbp_module_active`: `admin`, `admin_center` and `arco` are the
   platform's, a prefix named as a module is that module's, and any other is
@@ -13495,6 +13496,13 @@ on, and what has no module is off. Accepted by the user on 2026-12-29 (the
 - **Cost.** `workflow_my_request_ids()` and `workflow_stalled_requests()` ask
   once for each type of the list, not once for each request (a finding of the
   performance review: about 0.13 ms for each request of the person's history).
+  `tenant_module_flags()` first called `module_enabled()` twelve times. A
+  SECURITY DEFINER function is not inlined, and an SQL one called inside
+  another is planned again on each call: under the D56 load, 1.27 ms on each
+  page against 0.15 in main. It now reads the row once (0.27 ms), and so does
+  `rbp_module_active()`. A module added later goes in the three functions: the
+  migration's own check and `module-enabled.test.ts` (each module, on and off,
+  with each kind of session) fail if one of them answers differently.
 - **Observation.** No function reads `workflow_object_type_modules` any more.
   Removing it is a change of its own.
 

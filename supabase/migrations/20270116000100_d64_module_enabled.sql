@@ -7,7 +7,8 @@
 --   2. rbp_module_active(): each permission key prefix belongs to a module or
 --      to the platform, named here; any other prefix answers false (before
 --      this migration it answered true).
---   3. tenant_module_flags(): the twelve values, each from module_enabled().
+--   3. tenant_module_flags(): the twelve values in one read of the row, by the
+--      same rule as module_enabled().
 --   4. workflow_object_type_active() and notification_outbox_claim(): the
 --      module of a type is the one in workflow_object_types (D66, NOT NULL);
 --      a type outside the list answers false (before, true). The two lists of
@@ -84,7 +85,11 @@ REVOKE ALL ON FUNCTION public.module_enabled(uuid, public.tenant_module) FROM PU
 GRANT EXECUTE ON FUNCTION public.module_enabled(uuid, public.tenant_module) TO prisma_app;
 
 -- ─── 2. The module of a permission key ──────────────────────────────────────
--- The prefix is compared as text before the cast: an unknown one is false, not an error.
+-- It reads the tenant's row itself, with module_enabled()'s rule: a SECURITY
+-- DEFINER function is never inlined, and an SQL one called inside another is
+-- planned again on each call (about 70 µs; the row read is about 6). The same
+-- for tenant_module_flags(). The check at the end of this migration and
+-- module-enabled.test.ts compare the three.
 CREATE OR REPLACE FUNCTION public.rbp_module_active(p_tenant_id uuid, p_permission_key text)
 RETURNS boolean
 LANGUAGE sql
@@ -92,15 +97,32 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT CASE
-    -- The platform's keys: no module turns them off (PLATFORM_PREFIXES in can.ts).
-    WHEN k.prefix IN ('admin', 'admin_center', 'arco')
-      THEN EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = p_tenant_id)
-    WHEN k.prefix = ANY (enum_range(NULL::public.tenant_module)::text[])
-      THEN public.module_enabled(p_tenant_id, k.prefix::public.tenant_module)
-    ELSE false
-  END
-  FROM (SELECT split_part(p_permission_key, '.', 1) AS prefix) k;
+  SELECT coalesce((
+    SELECT CASE
+      -- The platform's keys: no module turns them off (PLATFORM_PREFIXES in can.ts).
+      WHEN split_part(p_permission_key, '.', 1) IN ('admin', 'admin_center', 'arco') THEN true
+      WHEN nullif(current_setting('request.jwt.claims', true), '') IS NULL
+        OR nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'tenant_id' = p_tenant_id::text
+      THEN CASE split_part(p_permission_key, '.', 1)
+        WHEN 'ec' THEN t.is_ec_active
+        WHEN 'pmgm' THEN t.is_pmgm_active
+        WHEN 'sdm' THEN t.is_sdm_active
+        WHEN 'rcm' THEN t.is_rcm_active
+        WHEN 'lms' THEN t.is_lms_active
+        WHEN 'onb' THEN t.is_onb_active
+        WHEN 'comp' THEN t.is_comp_active
+        WHEN 'wfa' THEN t.is_wfa_active
+        WHEN 'wfp' THEN t.is_wfp_active
+        WHEN 'tme' THEN t.is_tme_active
+        WHEN 'tih' THEN t.is_tih_active
+        WHEN 'pos_mgmt' THEN t.is_pos_mgmt_active
+        ELSE false
+      END
+      ELSE false
+    END
+    FROM public.tenants t
+    WHERE t.id = p_tenant_id
+  ), false);
 $$;
 
 -- ─── 3. The twelve values ───────────────────────────────────────────────────
@@ -124,11 +146,18 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT public.module_enabled(t.id, 'ec'), public.module_enabled(t.id, 'pmgm'), public.module_enabled(t.id, 'sdm'),
-         public.module_enabled(t.id, 'rcm'), public.module_enabled(t.id, 'lms'), public.module_enabled(t.id, 'onb'),
-         public.module_enabled(t.id, 'comp'), public.module_enabled(t.id, 'wfa'), public.module_enabled(t.id, 'wfp'),
-         public.module_enabled(t.id, 'tme'), public.module_enabled(t.id, 'tih'), public.module_enabled(t.id, 'pos_mgmt')
+  SELECT s.own AND t.is_ec_active, s.own AND t.is_pmgm_active, s.own AND t.is_sdm_active,
+         s.own AND t.is_rcm_active, s.own AND t.is_lms_active, s.own AND t.is_onb_active,
+         s.own AND t.is_comp_active, s.own AND t.is_wfa_active, s.own AND t.is_wfp_active,
+         s.own AND t.is_tme_active, s.own AND t.is_tih_active, s.own AND t.is_pos_mgmt_active
   FROM public.tenants t
+  CROSS JOIN (
+    -- OFFSET 0: read once, not once for each column.
+    SELECT coalesce(
+      nullif(current_setting('request.jwt.claims', true), '') IS NULL
+      OR nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'tenant_id' = p_tenant_id::text, false) AS own
+    OFFSET 0
+  ) s
   WHERE t.id = p_tenant_id;
 $$;
 
@@ -331,6 +360,16 @@ BEGIN
         IS DISTINCT FROM coalesce((to_jsonb(t) ->> format('is_%s_active', m.module))::boolean, false);
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION 'module_enabled does not match tenants for: %', v_bad;
+  END IF;
+  -- The two that read the row themselves answer as module_enabled().
+  SELECT string_agg(DISTINCT m.module::text, ', ') INTO v_bad
+  FROM public.tenants t
+  CROSS JOIN LATERAL public.tenant_module_flags(t.id) AS f
+  CROSS JOIN unnest(enum_range(NULL::public.tenant_module)) AS m(module)
+  WHERE public.module_enabled(t.id, m.module) IS DISTINCT FROM public.rbp_module_active(t.id, m.module || '.key')
+     OR public.module_enabled(t.id, m.module) IS DISTINCT FROM (to_jsonb(f) ->> format('is_%s_active', m.module))::boolean;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'rbp_module_active or tenant_module_flags does not match module_enabled for: %', v_bad;
   END IF;
 END;
 $$;

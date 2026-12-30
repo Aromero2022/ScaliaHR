@@ -92,6 +92,50 @@ describe("module_enabled() (D64, PR 3d)", () => {
     }
   });
 
+  // rbp_module_active() and tenant_module_flags() read the row themselves (12 nested calls cost 0.8 ms on each page).
+  it("rbp_module_active() and tenant_module_flags() answer as it does under every session, module by module", async () => {
+    await setModules(db, a.id, { pmgm: true, tih: false, wfp: true });
+    await setModules(db, b.id, { pmgm: false, tih: true, wfp: false });
+    const own = claimsOf(a.employee.token);
+    const sessions: [string, Record<string, unknown> | string][] = [
+      ["the tenant's", own],
+      ["another tenant's", claimsOf(b.employee.token)],
+      ["without a tenant", { sub: a.employee.authId, role: "authenticated" }],
+      ["with an empty tenant", { ...own, tenant_id: "" }],
+      ["with a null tenant", { ...own, tenant_id: null }],
+      ["none, left empty", ""],
+    ];
+    // Its own connection: the setting stays as '' on it afterwards.
+    const q = new pg.Client({ connectionString: env.dbUrl });
+    await q.connect();
+    try {
+      for (const ecOff of [false, true]) {
+        for (const [name, claims] of sessions) {
+          await withClaims(q, claims, async () => {
+            if (ecOff) await forceEcFlag(q, a.id, false);
+            const wanted: Record<string, boolean | null> = {};
+            for (const m of TENANT_MODULES) wanted[m] = await enabled(q, a.id, m);
+            const { rows } = await q.query<Record<string, boolean | null>>("SELECT * FROM public.tenant_module_flags($1)", [a.id]);
+            expect(rows, name).toHaveLength(1);
+            for (const m of TENANT_MODULES) {
+              expect(rows[0][`is_${m}_active`], `${m}, flags, session ${name}`).toBe(wanted[m]);
+              expect(await active(q, a.id, `${m}.key`), `${m}, key, session ${name}`).toBe(wanted[m]);
+            }
+            const answers = name === "the tenant's" || name === "none, left empty";
+            expect([wanted.pmgm, wanted.tih, wanted.wfp, wanted.ec], name).toEqual(answers ? [true, false, true, !ecOff] : [false, false, false, false]);
+            // The platform's keys do not depend on a module; an unknown prefix is off whatever the session.
+            expect(await active(q, a.id, "admin.key"), name).toBe(true);
+            expect(await active(q, a.id, "nomina.key"), name).toBe(false);
+          });
+        }
+      }
+    } finally {
+      await q.end();
+    }
+    const { rows: unknown } = await db.query("SELECT * FROM public.tenant_module_flags('00000000-0000-4000-8000-00000000dead')");
+    expect(unknown).toEqual([]);
+  });
+
   it("answers false for EC when its value is off (forced: the database never has it off)", async () => {
     await rolledBack(async () => {
       await forceEcFlag(db, a.id, false);
