@@ -1,0 +1,18 @@
+Acme Corp
+
+
+TE DAMOS LA BIENVENIDA A ACME CORP
+
+Hola Ana:
+
+Te invitaron a unirte a Acme Corp en ScaliaHR.
+
+El enlace vence en 72 horas.
+
+Aceptar invitación http://acme-corp.localhost:3000/invite/t1
+
+Si el botón no funciona, copia y pega este enlace en tu navegador: http://acme-corp.localhost:3000/invite/t1
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de Acme Corp. Si no esperabas este correo, puedes ignorarlo.

@@ -1,0 +1,14 @@
+Acme Corp
+
+
+SE RESTABLECIÓ TU VERIFICACIÓN EN DOS PASOS
+
+El área de Recursos Humanos de Acme Corp quitó los métodos de verificación en dos pasos (MFA) de tu cuenta, y se cerraron tus sesiones abiertas.
+
+La próxima vez que inicies sesión con tu contraseña, configura un método nuevo si tu empresa lo pide.
+
+Si no pediste este cambio, avisa de inmediato a Recursos Humanos.
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de Acme Corp. Si no esperabas este correo, puedes ignorarlo.

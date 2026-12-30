@@ -43,7 +43,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@react-email/components": "1.0.12",
     "nodemailer": "^10.6.7",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

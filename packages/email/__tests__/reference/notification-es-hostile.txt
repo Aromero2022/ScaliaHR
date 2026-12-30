@@ -1,0 +1,15 @@
+<script>alert("x")</script> 'Ana' & "Co" <a href="https://evil.example">clic</a>
+
+
+<SCRIPT>ALERT("X")</SCRIPT> 'ANA' & "CO" <A HREF="HTTPS://EVIL.EXAMPLE">CLIC</A>
+
+<script>alert("x")</script> 'Ana' & "Co" <a href="https://evil.example">clic</a>
+<script>alert("x")</script> 'Ana' & "Co" <a href="https://evil.example">clic</a>
+
+<b>"Ver" & 'ir'</b> http://acme.localhost:3000/inbox
+
+Si el botón no funciona, copia y pega este enlace en tu navegador: http://acme.localhost:3000/inbox
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de <script>alert("x")</script> 'Ana' & "Co" <a href="https://evil.example">clic</a>. Si no esperabas este correo, puedes ignorarlo.

@@ -1,0 +1,12 @@
+Acme Corp
+
+
+SE CAMBIÓ UNA CONTRASEÑA TEMPORAL
+
+Se puso una contraseña nueva en la cuenta de Rosa Pérez en Acme Corp, con la contraseña temporal que creó Recursos Humanos.
+
+Recibes este aviso porque administras Acme Corp en ScaliaHR. Si no reconoces este cambio, revisa la bitácora de auditoría.
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de Acme Corp. Si no esperabas este correo, puedes ignorarlo.
