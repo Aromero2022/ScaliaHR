@@ -843,14 +843,24 @@ describe("the writer's audit entry (D73)", () => {
       db.query("SELECT set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: world.editor.authId, tenant_id: world.tenant.id, role: "authenticated", aal: "aal2" }),
       ]);
-    const write = () =>
-      db.query("SELECT public.ec_write_effective_record($1, $2, 'ec_job_information', $3, $4::jsonb, $5::date)", [
+    const write = (client = db) =>
+      client.query("SELECT public.ec_write_effective_record($1, $2, 'ec_job_information', $3, $4::jsonb, $5::date)", [
         b.tenant.id,
         b.editor.userId,
         person.userId,
         JSON.stringify({ job_title: "Sin bitácora", event_reason: "PROMOTION" }),
         start,
       ]);
+    // Without a session (a new connection, which never had claims) the fields are writable, and the tenant written is no
+    // session's: write_audit_log() has none to record.
+    const bare = new pg.Client({ connectionString: env.dbUrl });
+    await bare.connect();
+    try {
+      await expect(write(bare)).rejects.toMatchObject({ code: "P0001", message: "ec.audit_failed", hint: "P0001" });
+    } finally {
+      await bare.end();
+    }
+    expect(await openJob(person.userId)).toEqual(before);
     await db.query("BEGIN");
     try {
       await db.query("SAVEPOINT write");

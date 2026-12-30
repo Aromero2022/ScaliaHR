@@ -5,16 +5,18 @@
 --      which tenant_modules_effective computes and a trigger writes), false for
 --      another tenant than the session's.
 --   2. rbp_module_active(): each permission key prefix belongs to a module or
---      to the platform, named here; any other prefix answers false. It
---      answered true.
+--      to the platform, named here; any other prefix answers false (before
+--      this migration it answered true).
 --   3. tenant_module_flags(): the twelve values, each from module_enabled().
 --   4. workflow_object_type_active() and notification_outbox_claim(): the
 --      module of a type is the one in workflow_object_types (D66, NOT NULL);
---      a type outside the list answers false. It answered true.
+--      a type outside the list answers false (before, true). The two lists of
+--      requests that ask it, workflow_my_request_ids() and
+--      workflow_stalled_requests(), ask once for each type.
 --
 -- Same signatures and privileges as before (CREATE OR REPLACE keeps the ACL).
 -- D66 let a workflow created before the closed list keep working with its own
--- type. With 4 it would be frozen, so this migration changes nothing where one
+-- type. With point 4 it would be frozen, so this migration changes nothing where one
 -- exists: it stops first and names the type, for its module to be decided and
 -- the type added to the list by a migration that runs before this one (the
 -- user's decision of 2026-12-30).
@@ -139,7 +141,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT coalesce((
-    SELECT public.rbp_module_active(p_tenant_id, o.module::text)
+    SELECT public.module_enabled(p_tenant_id, o.module)
     FROM public.workflow_object_types o
     WHERE o.object_type = p_object_type
   ), false);
@@ -149,6 +151,78 @@ COMMENT ON TABLE public.workflow_object_types IS
   'D66 (PR 5f), D64 (PR 3d): the closed list of object types that can start a workflow, with the module each belongs to. A type that is not here is not active: its workflow does not start and its requests stay frozen.';
 COMMENT ON TABLE public.workflow_object_type_modules IS
   'D64 (PR 3c): the types of a module that can be turned off. Since PR 3d no function reads it: a type''s module is the one in workflow_object_types.';
+
+-- Every type has a module now, so both lists ask once for each type and not once
+-- for each request of the person's history. Nothing else of their bodies changes.
+CREATE OR REPLACE FUNCTION public.workflow_my_request_ids(p_include_cc boolean)
+ RETURNS SETOF uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER ROWS 50
+ SET search_path TO ''
+AS $function$
+  SELECT r.id FROM public.workflow_requests r
+  WHERE r.tenant_id = (SELECT public.requesting_tenant_id())
+    AND r.initiator_user_id = (SELECT public.current_app_user_id())
+    AND r.object_type IN (
+      SELECT t.object_type FROM public.workflow_object_types t
+      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type))
+  UNION
+  SELECT a.request_id FROM public.workflow_request_assignees a
+  JOIN public.workflow_requests r ON r.tenant_id = a.tenant_id AND r.id = a.request_id
+  WHERE a.tenant_id = (SELECT public.requesting_tenant_id())
+    AND a.user_id = (SELECT public.current_app_user_id())
+    AND (p_include_cc OR a.kind <> 'cc')
+    AND r.object_type IN (
+      SELECT t.object_type FROM public.workflow_object_types t
+      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type));
+$function$;
+
+CREATE OR REPLACE FUNCTION public.workflow_stalled_requests()
+ RETURNS TABLE(request_id uuid, workflow_code text, workflow_name text, object_type text, subject_name text, initiator_name text, step_number integer, waiting_since timestamp with time zone, approvers text[])
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  SELECT r.id,
+         d.code,
+         d.name,
+         r.object_type,
+         btrim(s.first_name || ' ' || s.last_name),
+         btrim(i.first_name || ' ' || i.last_name),
+         -- The step's place in its route (1, 2, …), as «Tomar acción» shows it, not its position (10, 20, …).
+         (SELECT count(*)::integer FROM public.workflow_steps s
+          WHERE s.tenant_id = r.tenant_id AND s.definition_id = r.definition_id AND s.deleted_at IS NULL
+            AND s.position <= r.current_step_position),
+         -- Since the step's approvers were named (entering the step, or a later delegation or reassignment).
+         coalesce((SELECT max(a.created_at) FROM public.workflow_request_assignees a
+                   WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.step_position = r.current_step_position
+                     AND a.kind = 'approver'), r.updated_at),
+         ARRAY(
+           SELECT btrim(u.first_name || ' ' || u.last_name)
+           FROM public.workflow_request_assignees a
+           JOIN public.users u ON u.tenant_id = a.tenant_id AND u.id = a.user_id
+           WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.step_position = r.current_step_position
+             AND a.released_at IS NULL AND a.kind = 'approver'
+           ORDER BY 1)
+  FROM public.workflow_requests r
+  JOIN public.workflow_definitions d ON d.tenant_id = r.tenant_id AND d.id = r.definition_id
+  JOIN public.users s ON s.tenant_id = r.tenant_id AND s.id = r.subject_user_id
+  JOIN public.users i ON i.tenant_id = r.tenant_id AND i.id = r.initiator_user_id
+  WHERE r.tenant_id = (SELECT public.requesting_tenant_id())
+    AND ((SELECT public.rbp_has_permission('admin.manage_workflows', 'view'))
+         OR (SELECT public.rbp_has_permission('admin.manage_workflows', 'edit')))
+    AND r.status = 'pending'
+    AND (SELECT public.current_app_user_id()) NOT IN (r.subject_user_id, r.initiator_user_id)
+    AND r.object_type IN (
+      SELECT t.object_type FROM public.workflow_object_types t
+      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type))
+    AND NOT EXISTS (
+      SELECT 1 FROM public.workflow_request_assignees a
+      WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.step_position = r.current_step_position
+        AND a.released_at IS NULL AND a.kind = 'approver'
+        AND public.workflow_user_can_act(a.tenant_id, a.user_id))
+  ORDER BY 8, 1;
+$function$;
 
 -- The body is that of 20261210000200 with the type's module from the list. A
 -- notice without a request is not frozen; one of a request whose type is off
@@ -185,7 +259,7 @@ BEGIN
     LEFT JOIN public.tenant_modules tm ON tm.tenant_id = o.tenant_id AND tm.module = ot.module AND ot.module <> 'ec'
     WHERE o.status = 'pending'
       AND greatest(o.created_at, tm.updated_at) < now() - interval '1 day'
-      AND (r.id IS NULL OR public.rbp_module_active(o.tenant_id, ot.module::text))
+      AND (r.id IS NULL OR public.module_enabled(o.tenant_id, ot.module))
     ORDER BY o.created_at
     LIMIT v_limit
     FOR UPDATE OF o SKIP LOCKED
@@ -206,7 +280,7 @@ BEGIN
     WHERE o.status = 'pending'
       AND greatest(o.created_at, tm.updated_at) >= now() - interval '1 day'
       AND (o.relayed_at IS NULL OR o.relayed_at < now() - interval '15 minutes')
-      AND (r.id IS NULL OR public.rbp_module_active(o.tenant_id, ot.module::text))
+      AND (r.id IS NULL OR public.module_enabled(o.tenant_id, ot.module))
     ORDER BY o.created_at
     LIMIT v_limit
     FOR UPDATE OF o SKIP LOCKED

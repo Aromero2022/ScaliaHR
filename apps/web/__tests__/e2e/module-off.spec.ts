@@ -1,7 +1,7 @@
 // D64 (Phase 11, PR 3d): what the employee sees with a module off, and that it is all back when it is on again. The
 // six pages of the modules go to the Inicio, /lms/launch answers 404, and the Inicio and the profile leave out the
-// goals, scores and feedback of Desempeño: nothing is deleted. The switches are written in the database, as the
-// platform's: the screen that turns a module off is admin-modules.spec.ts's, «Aprendizaje» has no license in the demo
+// goals, scores and feedback of Desempeño: nothing is deleted. The switches are written in the database:
+// the screen that turns a module off is admin-modules.spec.ts's, «Aprendizaje» has no license in the demo
 // and EC can never be off (decision 2), so its flag is forced past the guard to prove its three pages too. axe runs on
 // what is left; the screenshots go to captures/modulo-apagado at 360 and 1280 px. The tests are serial;
 // scripts/e2e-accounts.mjs puts all of it back before and after the run.

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NAV_ITEMS } from "@/lib/navigation/nav-config";
 import { moduleFlagKey } from "@/lib/tenant/module-flags";
@@ -18,6 +20,11 @@ describe("every page, Server Action and route asks for its module (D64, PR 3d)",
   it("assigns each one to a module or to the platform, and names no file that is gone", () => {
     expect(reachable.map(({ rel }) => rel).sort()).toEqual(Object.keys(OWNERS).sort());
     for (const [rel, owner] of Object.entries(OWNERS)) if ("platform" in owner) expect(owner.platform.length, rel).toBeGreaterThan(20);
+  });
+
+  it("names each file once: a second entry would quietly replace the first", () => {
+    const keys = readFileSync(path.join(__dirname, "module-guards.ts"), "utf-8").match(/^  (\[`[^`]+`\]|"[^"]+"): /gm)!;
+    expect(keys).toHaveLength(Object.keys(OWNERS).length);
   });
 
   it("has no Server Action written inside another file, which this list would not see", () => {
@@ -62,7 +69,7 @@ describe("negative controls: each of these is reported", () => {
   it("accepts the check before the permission, in an action, a page and a route", () => {
     expect(problems(IMPORT + action(GUARD + CAN))).toEqual([]);
     expect(problems(`${IMPORT}export default async function Page() {\n  if (!(await isModuleEnabled(claims.tenantId, "tih"))) redirect("/dashboard");\n${CAN}  return <p />;\n}`, "x/page.tsx")).toEqual([]);
-    expect(problems(`${IMPORT}export const dynamic = "x";\nexport async function GET() {\n  if (!(await isModuleEnabled(tenantId, "tih"))) {\n    return new Response(null, { status: 404 });\n  }\n}`, "x/route.ts")).toEqual([]);
+    expect(problems(`${IMPORT}export const dynamic = "x";\nexport async function GET() {\n  const tenantId = typeof claims.tenant_id === "string" ? claims.tenant_id : null;\n  if (!(await isModuleEnabled(tenantId, "tih"))) {\n    return new Response(null, { status: 404 });\n  }\n}`, "x/route.ts")).toEqual([]);
   });
 
   it.each([
@@ -78,9 +85,25 @@ describe("negative controls: each of these is reported", () => {
     ["inside another condition", action(`  if (flag) {\n${GUARD}  }\n`), "a: no check of the module that ends the request"],
     ["with a second condition", action('  if (!(await isModuleEnabled(claims.tenantId, "tih")) && strict) return 1;\n'), "a: no check of the module that ends the request"],
     ["a tenant from the request", action(GUARD.replace("claims.tenantId", "input.tenantId")), "a: no check of the module that ends the request"],
+    ["a tenant from the request under the usual name", action("  const tenantId = input.tenantId;\n" + GUARD.replace("claims.", "")), "a: tenantId is not the verified token's"],
+    ["a write before it", action('  await supabase.from("skill_ontology").insert(x);\n' + GUARD), "a: reads or writes data before the module"],
+    ["a function of the database before it", action('  const { data } = await supabase.rpc("save", x);\n' + GUARD), "a: reads or writes data before the module"],
+    ["a permission asked through an object", action("  await authz.can(1);\n" + GUARD), "a: asks for the permission before the module"],
+    ["a wrapped export", action(GUARD) + "export const b = wrap(async () => write());\n", "b: exported in a form this cannot read"],
+    ["a function exported by its name", action(GUARD) + "export { b };\n", "b: exported in a form this cannot read"],
+    ["everything of another file", action(GUARD) + 'export * from "./more";\n', "*: exported in a form this cannot read"],
     ["an arrow that calls nothing", "export const a = async () => can(1);\n", "a: no check of the module that ends the request"],
   ])("%s", (_what, code, problem) => {
     expect(problems(IMPORT + code)).toEqual([problem]);
+  });
+
+  it.each([
+    ["wrapped", "export const POST = withAuth(async () => write());"],
+    ["by its name", "export const POST = handler;"],
+    ["from another file", 'export { POST } from "./handler";'],
+  ])("a second method of a route, %s", (_what, code) => {
+    const get = `export async function GET() {\n${GUARD}}\n`;
+    expect(problems(IMPORT + get + code, "x/route.ts")).toEqual(["POST: exported in a form this cannot read"]);
   });
 
   it("a function of the same name from somewhere else, and a file with nothing recognized", () => {

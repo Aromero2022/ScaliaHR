@@ -91,7 +91,7 @@ export const OWNERS: Record<string, Owner> = {
   [`${A}workflows/[definitionId]/page.tsx`]: ADMIN,
   [`${A}workflows/stalled/page.tsx`]: ADMIN,
   [`${A}workflows/actions.ts`]: ADMIN,
-  "lib/admin/create-tenant.ts": { platform: "Creates the tenant: it has no modules yet" },
+  "lib/admin/create-tenant.ts": { platform: "Creates the tenant and gives it its modules: there is none to ask about before" },
   "lib/tenant/actions.ts": CORE,
   "app/page.tsx": CORE,
   "app/api/brand/[fileId]/[sha256]/route.ts": CORE,
@@ -123,28 +123,43 @@ const HTTP_METHOD = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/;
 
 type Entry = { name: string; body: ts.Node };
 
-/** What a browser can reach in the file: the page's default export, the route's methods or every exported action. */
-function entries(file: ts.SourceFile, rel: string): Entry[] {
+/**
+ * What a browser can reach in the file: the page's default export, the route's methods or every exported action; and
+ * the exports that could be one of them in a form this cannot read (wrapped, re-exported), which are a problem.
+ */
+function entries(file: ts.SourceFile, rel: string): { found: Entry[]; unreadable: string[] } {
   const kind = /page\.tsx$/.test(rel) ? "page" : /route\.ts$/.test(rel) ? "route" : "action";
   const found: Entry[] = [];
+  const unreadable: string[] = [];
+  const reachable = (name: string) => (kind === "page" ? name === "default" : kind === "route" ? HTTP_METHOD.test(name) : true);
   for (const statement of file.statements) {
+    if (ts.isExportAssignment(statement)) {
+      if (kind !== "route") unreadable.push("default");
+      continue;
+    }
+    if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      const names = statement.exportClause && ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text) : ["*"];
+      unreadable.push(...names.filter((name) => name === "*" || reachable(name)));
+      continue;
+    }
     const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []).map((m) => m.kind) : [];
     if (!modifiers.includes(ts.SyntaxKind.ExportKeyword)) continue;
     const isDefault = modifiers.includes(ts.SyntaxKind.DefaultKeyword);
     if (ts.isFunctionDeclaration(statement) && statement.body) {
       const name = isDefault ? "default" : (statement.name?.text ?? "?");
-      if (kind === "page" ? isDefault : kind === "route" ? HTTP_METHOD.test(name) : true) found.push({ name, body: statement.body });
+      if (reachable(name)) found.push({ name, body: statement.body });
     } else if (ts.isVariableStatement(statement)) {
       for (const d of statement.declarationList.declarations) {
         const init = d.initializer;
         const name = d.name.getText(file);
-        if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) && (kind === "action" || (kind === "route" && HTTP_METHOD.test(name)))) {
-          found.push({ name, body: init.body });
-        }
+        if (!reachable(name)) continue;
+        if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) found.push({ name, body: init.body });
+        else unreadable.push(name);
       }
     }
   }
-  return found;
+  return { found, unreadable };
 }
 
 function exits(statement: ts.Statement, file: ts.SourceFile): boolean {
@@ -167,10 +182,30 @@ function guardOf(statement: ts.Statement, file: ts.SourceFile): string | null {
   return TENANTS.has(tenant.getText(file)) && exits(statement.thenStatement, file) ? module.text : null;
 }
 
-function callsPermission(node: ts.Node): boolean {
-  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && PERMISSION_CALLS.has(node.expression.text)) return true;
-  return ts.forEachChild(node, (child) => callsPermission(child) || undefined) ?? false;
-}
+const some = (node: ts.Node, test: (n: ts.Node) => boolean): boolean => test(node) || (ts.forEachChild(node, (child) => some(child, test) || undefined) ?? false);
+
+const callsPermission = (node: ts.Node) =>
+  some(node, (n) => ts.isCallExpression(n) && PERMISSION_CALLS.has(ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : n.expression.getText()));
+
+/** A query of the module's data: .from() or .rpc() of anything but the actor's own row in users. */
+const readsData = (node: ts.Node) =>
+  some(node, (n) => {
+    if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || !["from", "rpc"].includes(n.expression.name.text)) return false;
+    const [table] = n.arguments;
+    return !(n.expression.name.text === "from" && table && ts.isStringLiteral(table) && table.text === "users");
+  });
+
+/** A bare `tenantId` is the token's only if the function takes it from the claims, or from the context made of them. */
+const fromClaims = (statements: ts.Statement[], file: ts.SourceFile) =>
+  statements.some(
+    (s) =>
+      ts.isVariableStatement(s) &&
+      s.declarationList.declarations.some(({ name, initializer }) => {
+        const from = initializer?.getText(file) ?? "";
+        if (ts.isObjectBindingPattern(name)) return ["claims", "ctx"].includes(from) && name.elements.some((e) => !e.propertyName && e.name.getText(file) === "tenantId");
+        return name.getText(file) === "tenantId" && /^(typeof )?(claims|ctx)\b/.test(from);
+      }),
+  );
 
 /** Why the file does not ask for `module` first: one line per page, action or method; empty when every one does. */
 export function guardProblems(source: string, rel: string, module: TenantModule): string[] {
@@ -179,15 +214,18 @@ export function guardProblems(source: string, rel: string, module: TenantModule)
     (s) => ts.isImportDeclaration(s) && (s.moduleSpecifier as ts.StringLiteral).text === "@/lib/tenant/module-enabled" && /\bisModuleEnabled\b/.test(s.importClause?.getText(file) ?? ""),
   );
   if (!imported) return ["isModuleEnabled is not imported from @/lib/tenant/module-enabled"];
-  const found = entries(file, rel);
-  if (found.length === 0) return ["nothing exported is recognized"];
-  return found.flatMap(({ name, body }) => {
+  const { found, unreadable } = entries(file, rel);
+  if (found.length + unreadable.length === 0) return ["nothing exported is recognized"];
+  return unreadable.map((name) => `${name}: exported in a form this cannot read`).concat(found.flatMap(({ name, body }) => {
     const statements = ts.isBlock(body) ? [...body.statements] : [];
     const at = statements.findIndex((s) => guardOf(s, file) !== null);
     if (at === -1) return [`${name}: no check of the module that ends the request`];
     const asked = guardOf(statements[at], file);
     if (asked !== module) return [`${name}: asks for ${asked}, its module is ${module}`];
     if (statements.slice(0, at).some(callsPermission)) return [`${name}: asks for the permission before the module`];
+    if (statements.slice(0, at).some(readsData)) return [`${name}: reads or writes data before the module`];
+    const tenant = ((statements[at] as ts.IfStatement).expression as ts.PrefixUnaryExpression).getText(file);
+    if (/isModuleEnabled\(tenantId\b/.test(tenant) && !fromClaims(statements.slice(0, at), file)) return [`${name}: tenantId is not the verified token's`];
     return [];
-  });
+  }));
 }

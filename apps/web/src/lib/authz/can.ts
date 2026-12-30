@@ -28,7 +28,7 @@ export const PERMISSION_MODULE_MAP: Record<string, string> = {
   pos_mgmt: "is_pos_mgmt_active",
 };
 
-/** The prefixes of the platform's own keys: no module turns them off. rbp_module_active() names the same (module-enabled.test.ts). */
+/** The prefixes of the platform's own keys: no module turns them off. rbp_module_active() names the same (__tests__/integration/module-enabled.test.ts). */
 export const PLATFORM_PREFIXES: ReadonlySet<string> = new Set(["admin", "admin_center", "arco"]);
 
 // --- Permission context: loaded once per request via React.cache() ---

@@ -31,8 +31,8 @@ const listedByTests = new Set<string>();
 /**
  * D64 (PR 3d): a workflow works only with a type of the closed list
  * (workflow_object_types), so a test's own type is listed first, as a
- * migration does for a real one. EC's, which is never off. The database is
- * shared by the files, which run one by one: cleanup() takes them out again.
+ * migration does for a real one, with EC's module, which the database never
+ * switches off. The database is shared by the files, which run one by one: cleanup() takes them out again.
  */
 export async function listObjectTypes(db: pg.Client | pg.PoolClient, types: string[]): Promise<void> {
   const { rows } = await db.query<{ object_type: string }>(

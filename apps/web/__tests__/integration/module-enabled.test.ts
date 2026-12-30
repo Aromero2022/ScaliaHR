@@ -102,10 +102,11 @@ describe("module_enabled() (D64, PR 3d)", () => {
   });
 
   it("answers false for a module without a license row, an unknown tenant or a NULL, and refuses a module that does not exist", async () => {
-    await rolledBack(async () => {
-      await db.query("DELETE FROM public.tenant_modules WHERE tenant_id = $1 AND module = 'wfp'", [a.id]);
-      expect(await enabled(db, a.id, "wfp")).toBe(false);
-    });
+    const fresh = await world.createTenant();
+    const { rows } = await db.query<{ module: TenantModule }>("SELECT module::text AS module FROM public.tenant_modules WHERE tenant_id = $1", [fresh.id]);
+    const without = TENANT_MODULES.filter((m) => !rows.some((r) => r.module === m));
+    expect(without).toContain("wfp");
+    for (const m of without) expect(await enabled(db, fresh.id, m), m).toBe(false);
     expect(await enabled(db, "00000000-0000-4000-8000-00000000dead", "ec")).toBe(false);
     expect(await enabled(db, null, "ec")).toBe(false);
     expect(await enabled(db, a.id, null)).toBe(false);
@@ -242,16 +243,13 @@ describe("the migration stops where a stored type has no module (the user's deci
       await publishedDefinition(db, { tenantId: a.id, code: "vieja", objectType: "obj_vieja", unlisted: true, steps: [{ type: "person", user: a.admin.userId }] });
       await expect(db.query(check)).rejects.toThrow("obj_vieja (1 tenants)");
       await db.query("ROLLBACK TO SAVEPOINT s");
-      // A request keeps the type of its workflow, also of one deleted since.
-      const definitionId = await publishedDefinition(db, { tenantId: a.id, code: "borrada", objectType: "obj_pedido", unlisted: true, steps: [{ type: "person", user: a.admin.userId }] });
+      // A workflow and its request, always of the same type (workflow_requests_definition_fkey), are one tenant and not two.
+      const definitionId = await publishedDefinition(db, { tenantId: a.id, code: "pedido", objectType: "obj_pedido", unlisted: true, steps: [{ type: "person", user: a.admin.userId }] });
       await db.query(
         `INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id)
          VALUES ($1, $2, 'obj_pedido', gen_random_uuid(), $3, $3)`,
         [a.id, definitionId, a.employee.userId],
       );
-      await db.query("SET LOCAL session_replication_role = replica");
-      await db.query("UPDATE public.workflow_definitions SET deleted_at = now() WHERE id = $1", [definitionId]);
-      await db.query("SET LOCAL session_replication_role = origin");
       await expect(db.query(check)).rejects.toThrow("obj_pedido (1 tenants)");
     });
   });

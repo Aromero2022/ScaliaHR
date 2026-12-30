@@ -13452,7 +13452,7 @@ on, and what has no module is off. Accepted by the user on 2026-12-29 (the
 
 - **`module_enabled(tenant, module)`.** SQL, STABLE, SECURITY DEFINER, empty
   `search_path`, owner postgres, EXECUTE only for `prisma_app` (D77). It reads
-  the tenant's twelve effective flags, whose source is still
+  the module's effective flag in `tenants`, whose source is still
   `tenant_modules_effective`. With a session it answers for the session's own
   tenant: another tenant, or a session without one (MFA pending), is false.
   Without a session (the web server's own reads, the worker, migrations) it
@@ -13470,7 +13470,9 @@ on, and what has no module is off. Accepted by the user on 2026-12-29 (the
   the catalog or of a role, or an object type in use, has no assignment, and
   checks that an unknown one answers false.
 - **The app.** `lib/tenant/module-enabled.ts` (`isModuleEnabled`) replaces
-  `module-guards.ts`. The order in an action is limiter, zod (strict), AAL2,
+  `lib/tenant/module-guards.ts`, which this decision names above and is
+  deleted: the six pages, `/lms/launch`, the eleven actions, Inicio and the
+  profile ask it. The order in an action is limiter, zod (strict), AAL2,
   module, `can()`. With the module off: the six pages (Empleados, the
   employee's page, Organigrama, Desempeño, Habilidades and Aprendizaje) go to
   the Inicio, `/lms/launch` stays a 404, and the eleven actions answer «Este
@@ -13487,8 +13489,12 @@ on, and what has no module is off. Accepted by the user on 2026-12-29 (the
 - **The list of pages, actions and routes.** `__tests__/static/module-guards.ts`
   assigns each one to a module or to the platform, with its reason.
   `module-guard-coverage.test.ts` fails if one is missing, if a module's file
-  does not ask, asks for another module, asks after `can()` or ignores the
-  answer; each of these has a negative control.
+  does not ask, asks for another module, asks after `can()` or after reading
+  data, or ignores the answer, and if it exports an action or a method in a
+  form the test cannot read; each of these has a negative control.
+- **Cost.** `workflow_my_request_ids()` and `workflow_stalled_requests()` ask
+  once for each type of the list, not once for each request (a finding of the
+  performance review: about 0.13 ms for each request of the person's history).
 - **Observation.** No function reads `workflow_object_type_modules` any more.
   Removing it is a change of its own.
 
@@ -16852,14 +16858,18 @@ counted as active. The guard still lets a workflow stored before the list keep
 its type on its next version, but that workflow no longer starts requests
 until a migration lists the type with its module.
 
-- The migration of PR 3d stops, before it changes anything, if a definition or
-  a request of any tenant has a type outside the list. The error names each
+- The migration of PR 3d stops, before it changes anything, if a definition
+  that is not deleted or a request of any tenant has a type outside the list. The error names each
   type and in how many tenants it is, so its module is decided before the
   migration is applied. The user chose this on 2026-12-30.
 - If DB Dev Sync fails for this reason after the merge, it is not run again:
   the type is reported and the user decides its module.
 - The types that only the tests and the e2e use are listed while they run
   (`helpers/workflows.ts`, `scripts/e2e-accounts.mjs`) and removed afterwards.
+- **Observation (Phase 14a, with the first new type).** If a type is ever
+  taken off the list while its requests live, their notices wait with no log,
+  and the engine answers with the module's message («su módulo está
+  desactivado»). That phase adds a warning in the worker and a code of its own.
 
 ## D67 — A Server Action Does Not Renew the Session While Its Token Is Valid; the Page Renews It Before It Expires
 

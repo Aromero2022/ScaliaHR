@@ -80,6 +80,8 @@ describe("the Skills Hub keeps what was saved (D59, PR 7)", () => {
     await click(buttonByText(t.assess));
     await click(buttonByText("2"));
     expect(container.textContent).toContain("No se pudo guardar tu nivel. Código: req-3");
+    // D64 (PR 3d): said aloud too, as «Este módulo no está activo en tu empresa» is.
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo guardar tu nivel. Código: req-3");
     expect(container.textContent).toContain(t.notAssessed);
     expect(stat(t.stats.assessed)).toBe("0");
   });
