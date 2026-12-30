@@ -95,7 +95,9 @@ describe("exportTenant (D23)", () => {
         const out = mkdtempSync(path.join(tmpdir(), "export-file-"));
         try {
           const rows = { tenants: [`{"id": "${tenantId}"}`], stored_files: [fileRow(live, null)] };
-          await expect(exportTenant(fakeDb(rows), store, tenantId, out)).rejects.toThrow(message);
+          const failed = exportTenant(fakeDb(rows), store, tenantId, out);
+          await expect(failed).rejects.toThrow(message);
+          await expect(failed).rejects.toMatchObject({ name: "JobError", code: "export.failed" });
           expect(readdirSync(path.join(out, "tenants", tenantId))).toEqual([]);
         } finally {
           rmSync(out, { recursive: true, force: true });
@@ -105,7 +107,9 @@ describe("exportTenant (D23)", () => {
   });
 
   it("refuses a tenant that does not exist", async () => {
-    await expect(exportTenant(fakeDb({ tenants: [] }), fakeStore(), tenantId, dir)).rejects.toThrow(/does not exist/);
+    const failed = exportTenant(fakeDb({ tenants: [] }), fakeStore(), tenantId, dir);
+    await expect(failed).rejects.toThrow(/does not exist/);
+    await expect(failed).rejects.toMatchObject({ name: "JobError", code: "export.failed" });
   });
 
   it("leaves no partial file behind when a query fails midway", async () => {

@@ -2,6 +2,7 @@ import { parseObjectKey, type ObjectStore } from "@scaliahr/storage";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { z } from "zod";
+import { JobError } from "./job-error.js";
 import { errorFields, log } from "./log.js";
 import { QUEUES } from "./queues.js";
 
@@ -74,7 +75,7 @@ export async function sweepPass(sql: SweepSql, store: ObjectStore, now: Date): P
       const { rows } = await sql.query("SELECT key FROM public.storage_unknown_keys($1::text[]) AS key", [keys]);
       const asked = new Set(keys);
       for (const { key } of UnknownRows.parse(rows)) {
-        if (!asked.has(key)) throw new Error("storage_unknown_keys returned a key it was not asked about");
+        if (!asked.has(key)) throw new JobError("sweep.failed", { message: "storage_unknown_keys returned a key it was not asked about" });
         await store.delete(key);
         orphans += 1;
       }

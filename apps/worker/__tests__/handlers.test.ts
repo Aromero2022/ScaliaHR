@@ -96,6 +96,42 @@ describe("the email.send handler (D68, PR 6d-2)", () => {
   });
 });
 
+// D20, D27: every handler that fails throws the safe error and logs the same one, with the web's request id if it has it.
+describe("what a failed handler throws and logs", () => {
+  const refused = { to: "ximena@destinataria.test", tenantId: "Ximena Quetzal" };
+
+  it.each([
+    ["email.send", QUEUES.email],
+    ["backup.tenant_export", QUEUES.tenantExport],
+  ])("%s refuses a job that is not valid without quoting it", async (_, queue) => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { work } = await handlers();
+    const error = await work.get(queue)!.handler([{ id: "bad-1", retryCount: 0, data: refused }]).catch((e: unknown) => e as Error);
+    expect(error).toMatchObject({ name: "JobError", code: "data.invalid", requestId: "bad-1" });
+    expect(err).toHaveBeenCalledTimes(1);
+    const line = String(err.mock.calls[0][0]);
+    expect(JSON.parse(line)).toMatchObject({ event: "job.failed", queue, jobId: "bad-1", requestId: "bad-1", code: "data.invalid" });
+    expect(`${line} ${(error as Error).stack}`).not.toMatch(/ximena|quetzal/i);
+  });
+
+  it("a failed tenant export names its tenant in the log", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { work } = await handlers();
+    const tenantId = "a0000000-0000-0000-0000-000000000001";
+    await expect(work.get(QUEUES.tenantExport)!.handler([{ id: "exp-1", data: { tenantId } }])).rejects.toMatchObject({ name: "JobError", requestId: "exp-1" });
+    expect(JSON.parse(String(err.mock.calls[0][0]))).toMatchObject({ event: "job.failed", jobId: "exp-1", tenantId });
+  });
+
+  it("a password reset carries the web's request id", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { handler } = await emailHandler();
+    await expect(handler([job(1)])).rejects.toMatchObject({ code: "password_reset.error", requestId: "req-7" });
+    const failed = err.mock.calls.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>).filter((line) => line.event === "job.failed");
+    expect(failed).toEqual([expect.objectContaining({ jobId: "job-1", requestId: "req-7", code: "password_reset.error" })]);
+  });
+});
+
 describe("the account.reset_link handler (D68, PR 6e-2)", () => {
   const linkJob = (retryCount: number, data: unknown = {
     linkId: "10000000-0000-4000-8000-000000000001",
@@ -159,6 +195,18 @@ describe("the storage.sweep handler (D75, PR 7a)", () => {
     expect(lines(err)).toEqual([
       expect.objectContaining({ level: "warn", event: "storage.sweep_skipped", queue: QUEUES.storageSweep, jobId: "sweep-1", reason: "lock_held" }),
     ]);
+  });
+
+  it("throws and logs a failed pass without the error's text (D20, D27)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const raw = Object.assign(new Error("Key (name)=(Ximena Quetzal) already exists"), { code: "23505", detail: "Ximena Quetzal" });
+    vi.mocked(sweepStorage).mockRejectedValueOnce(raw);
+    const { work } = await handlers();
+    const error = await work.get(QUEUES.storageSweep)!.handler([sweepJob]).catch((e: unknown) => e as Error);
+    expect(error).toMatchObject({ name: "JobError", code: "db.error", requestId: "sweep-1", cause: { code: "23505" } });
+    expect(error).not.toHaveProperty("detail");
+    expect(lines(err)).toEqual([expect.objectContaining({ event: "job.failed", jobId: "sweep-1", requestId: "sweep-1", code: "db.error" })]);
+    expect(`${String(err.mock.calls[0][0])} ${(error as Error).stack} ${JSON.stringify(error)}`).not.toMatch(/ximena|quetzal/i);
   });
 
   it("logs and rethrows a failed pass, so pg-boss retries it", async () => {

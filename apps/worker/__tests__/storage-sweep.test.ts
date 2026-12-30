@@ -109,7 +109,9 @@ describe("sweepPass", () => {
   it("refuses an answer that names a key it was not asked about", async () => {
     const store = fakeStore([[{ key: key(), size: 1, lastModified: OLD }]]);
     const sql = fakeSql([[]], () => [key()]);
-    await expect(sweepPass(sql, store, NOW)).rejects.toThrow(/not asked about/);
+    const failed = sweepPass(sql, store, NOW);
+    await expect(failed).rejects.toThrow(/not asked about/);
+    await expect(failed).rejects.toMatchObject({ name: "JobError", code: "sweep.failed" });
     expect(store.deleted).toEqual([]);
   });
 

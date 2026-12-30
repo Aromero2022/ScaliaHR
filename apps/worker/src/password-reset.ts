@@ -115,9 +115,9 @@ export async function deliverPasswordReset(
   try {
     return await deliver(job, deps, retryCount);
   } catch (error) {
-    // The handler's job.failed names the job only: this line ties the failure (Auth's hook or Auth failing at
-    // /recover included) to the web's request id (D27; the user's condition 4). The stage and Auth's status, never
-    // the error's text. A retry that waits for the account's 60 s is expected to pass on the next one: a warning.
+    // This line has the attempt, the stage and Auth's status (Auth's hook or Auth failing at /recover included), tied
+    // to the web's request id (D27; the user's condition 4), never the error's text; the handler's job.failed has the
+    // same id. A retry that waits for the account's 60 s is expected to pass on the next one: a warning.
     const fields = error instanceof PasswordResetError ? { stage: error.stage, status: error.status } : {};
     const level = error instanceof PasswordResetError && error.stage === "wait" ? "warn" : "error";
     log(level, "password_reset.failed", { tenantId: job.tenantId, requestId: job.requestId, retry: retryCount, ...fields });

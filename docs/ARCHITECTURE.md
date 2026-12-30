@@ -2260,6 +2260,35 @@ addresses or links. An SMTP rejection that quotes the recipient is logged with
 the address masked (D53). The masks cover addresses, not links: when the worker
 refuses a link, the error names that link's origin (`urls.ts`).
 
+**Update (2026-12-30, Phase 11; the user's decision of 2026-12-29): what a
+failed job leaves in the database.** pg-boss stores every own property of the
+error a handler throws (message, stack, cause, nodemailer's `response` and
+`rejected`) in the job's `output` and, after the last retry, in its
+`system.dead_letter` copy. `email.send` threw nodemailer's error as it was, so
+a rejection left the server's reply there, with the address and whatever else
+the server quoted. Now `failedJob()` (`apps/worker/src/job-error.ts`) logs the
+attempt and returns what the handler throws:
+- a stable code: `smtp.error`, `db.error`, `storage.error`, `data.invalid`,
+  `password_reset.error`, `export.failed`, `sweep.failed`, or `job.error` for
+  anything else;
+- `requestId`: the web's, when the job has one (a password reset), or the job's
+  id;
+- a cause without the original text: the error's class, its code when it is one
+  of nodemailer, Node, PostgreSQL or storage, the reply code and enhanced
+  status, the SMTP step, the system call, the database's table, constraint and
+  routine, the fields a schema refused and up to five positions in the code. The
+  log's `job.failed` line has the same code, cause and message (the worker's
+  own), and no longer the error's masked one: the masks know no names or
+  subjects, so for these jobs this replaces the D53 line above.
+
+`backup.tenant_export` and `storage.sweep` threw the raw error too and use the
+same function; `notification.deliver` and `account.reset_link` already threw
+codes or fixed texts. When a job is retried or fails for good does not change. The payload is
+not redacted: it carries the address by design, and the dead letter copy keeps
+it for 14 days, not the one day of the finished jobs above (nothing consumes
+that queue). Rows written before this change expire within those terms.
+Tested in `job-errors.test.ts` with nodemailer and the local database.
+
 **Local stack:** `supabase/config.toml` exposes Mailpit's SMTP on
 `127.0.0.1:54325` for the integration tests. In docker-compose the worker
 reaches it by container name, which `local-up.sh` finds from the Mailpit port.
@@ -3067,7 +3096,10 @@ into it in Phase 23. Phase 9b, PR 2.
   error messages get the same masks. Until D53 the worker's copy of the list
   lacked email addresses and Bearer/Basic tokens; since D53 both apps call one
   list, `@scaliahr/email/log-masks`. The operator CLIs (`smoke.js`,
-  `export-tenant.js`) keep plain text.
+  `export-tenant.js`) keep plain text. Since 2026-12-30 the line of a
+  failed `email.send`, `backup.tenant_export` or `storage.sweep` comes from
+  `failedJob()`, with a message of the app's own and none of the server's text
+  (D20).
 
 **Errors:**
 - `reportError(event, error, ctx)` goes through an `ErrorReporter`: the JSON
