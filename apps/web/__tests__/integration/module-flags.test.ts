@@ -1,13 +1,16 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
-import { TestWorld, claimsOf } from "./helpers/world";
+import { TestWorld } from "./helpers/world";
 import { MODULE_FLAG_KEYS, toModuleFlags } from "@/lib/tenant/module-flags";
-import { isModuleRouteBlocked, MODULE_ROUTE_GUARDS } from "@/lib/tenant/module-guards";
 import { NAV_ITEMS, filterNavByFlags } from "@/lib/navigation/nav-config";
 import { setModules } from "./helpers/modules";
 
 const env = integrationEnv();
+process.env.DATABASE_URL = env.prismaAppDbUrl;
+vi.mock("server-only", () => ({}));
+const { isModuleEnabled } = await import("@/lib/tenant/module-enabled");
+const { prisma } = await import("@/lib/db/tenant-client");
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
 
@@ -16,6 +19,7 @@ const world = new TestWorld(env, db);
 afterAll(async () => {
   await world.cleanup();
   await db.end();
+  await prisma.$disconnect();
 });
 
 describe("module flags", () => {
@@ -110,55 +114,23 @@ describe("module flags", () => {
     expect(rows[0].is_lms_active).toBe(false);
   });
 
-  it("route guard blocks /skills-hub when is_tih_active is false", async () => {
+  // D64 (PR 3d): what each page, action and route asks; which module each one asks is module-guard-coverage.test.ts's.
+  it("isModuleEnabled answers each module as the database has it, in the tenant it is asked about", async () => {
     const tenant = await world.createTenant();
-    await setModules(db, tenant.id, { tih: false });
-    const { rows } = await db.query(
-      `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
-      [tenant.id],
-    );
-    const flags = toModuleFlags(rows[0] as Record<string, unknown>);
-    expect(isModuleRouteBlocked("/skills-hub", flags)).toBe(true);
-    expect(isModuleRouteBlocked("/skills-hub/some-skill", flags)).toBe(true);
-  });
-
-  it("route guard blocks /lms when is_lms_active is false", async () => {
-    const tenant = await world.createTenant();
-    // createTenant does not set is_lms_active, so it defaults to false
-    const { rows } = await db.query(
-      `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
-      [tenant.id],
-    );
-    const flags = toModuleFlags(rows[0] as Record<string, unknown>);
-    expect(isModuleRouteBlocked("/lms", flags)).toBe(true);
-    expect(isModuleRouteBlocked("/lms/launch", flags)).toBe(true);
-  });
-
-  it("route guard allows guarded routes when their flags are true", async () => {
-    const tenant = await world.createTenant();
-    await setModules(db, tenant.id, { tih: true, lms: true });
-    const { rows } = await db.query(
-      `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
-      [tenant.id],
-    );
-    const flags = toModuleFlags(rows[0] as Record<string, unknown>);
-    expect(isModuleRouteBlocked("/skills-hub", flags)).toBe(false);
-    expect(isModuleRouteBlocked("/lms", flags)).toBe(false);
-    expect(isModuleRouteBlocked("/lms/launch", flags)).toBe(false);
-  });
-
-  it("route guard allows unguarded routes regardless of flags", async () => {
-    const tenant = await world.createTenant();
-    await setModules(db, tenant.id, { pmgm: false });
-    const { rows } = await db.query(
-      `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
-      [tenant.id],
-    );
-    // D64: the database never has EC off; the guard still gets every flag off here.
-    const flags = { ...toModuleFlags(rows[0] as Record<string, unknown>), is_ec_active: false };
-    expect(isModuleRouteBlocked("/dashboard", flags)).toBe(false);
-    expect(isModuleRouteBlocked("/profile", flags)).toBe(false);
-    expect(isModuleRouteBlocked("/admin-center", flags)).toBe(false);
+    const other = await world.createTenant();
+    await setModules(db, tenant.id, { tih: false, lms: false, pmgm: true });
+    await setModules(db, other.id, { tih: true, lms: true, pmgm: false });
+    for (const [id, expected] of [
+      [tenant.id, { ec: true, tih: false, lms: false, pmgm: true }],
+      [other.id, { ec: true, tih: true, lms: true, pmgm: false }],
+    ] as const) {
+      for (const [module, on] of Object.entries(expected)) {
+        expect(await isModuleEnabled(id, module as keyof typeof expected), `${module} in ${id}`).toBe(on);
+      }
+    }
+    await setModules(db, tenant.id, { tih: true });
+    expect(await isModuleEnabled(tenant.id, "tih")).toBe(true);
+    expect(await isModuleEnabled("00000000-0000-4000-8000-00000000dead", "ec")).toBe(false);
   });
 
   it("sidebar excludes module items when their flags are false", async () => {
@@ -216,13 +188,5 @@ describe("module flags", () => {
     expect(hrefs).not.toContain("/employees");
     expect(hrefs).not.toContain("/lms");
     expect(hrefs).not.toContain("/skills-hub");
-  });
-
-  it("MODULE_ROUTE_GUARDS entries match sidebar moduleFlag for each guarded route", () => {
-    for (const { route, flag } of MODULE_ROUTE_GUARDS) {
-      const navItem = NAV_ITEMS.find((item) => item.href === route);
-      expect(navItem, `nav item for ${route}`).toBeTruthy();
-      expect(navItem!.moduleFlag, `${route} sidebar flag`).toBe(flag);
-    }
   });
 });

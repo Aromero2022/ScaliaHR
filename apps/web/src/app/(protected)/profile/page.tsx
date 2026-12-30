@@ -1,4 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
+import { getClaims } from "@/lib/supabase/claims";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import { redirect } from "next/navigation";
 import { enumLabel, messages } from "@/lib/i18n/es-MX";
 import { formatDateOnly, formatInstant } from "@/lib/format/dates";
@@ -63,16 +65,29 @@ export default async function ProfilePage() {
     managerQueryError = error;
   }
 
-  const { data: feedback, error: feedbackQueryError } = await supabase
-    .from("continuous_feedbacks")
-    .select("*")
-    .eq("subject_id", profile.id)
-    .order("created_at", { ascending: false })
-    .limit(10);
+  // D64 (PR 3d): feedback and scores are Desempeño's; with the module off they are neither read nor shown.
+  const tenantId = (await getClaims())?.tenantId;
+  const showPerformance = tenantId ? await isModuleEnabled(tenantId, "pmgm") : false;
 
-  // D47: own scores through talent_scores(); the columns are not readable by authenticated.
-  const { data: scoreRows, error: scoresQueryError } = await supabase.rpc("talent_scores", { p_user_ids: [profile.id] });
-  const scores = (scoreRows ?? [])[0] as { performance_score: number | null; potential_score: number | null } | undefined;
+  let feedback: { id: string; category: string; content: string; created_at: string }[] = [];
+  let feedbackQueryError: unknown = null;
+  let scores: { performance_score: number | null; potential_score: number | null } | undefined;
+  let scoresQueryError: unknown = null;
+  if (showPerformance) {
+    const { data: feedbackRows, error: feedbackReadError } = await supabase
+      .from("continuous_feedbacks")
+      .select("*")
+      .eq("subject_id", profile.id)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    feedback = feedbackRows ?? [];
+    feedbackQueryError = feedbackReadError;
+
+    // D47: own scores through talent_scores(); the columns are not readable by authenticated.
+    const { data: scoreRows, error: scoresReadError } = await supabase.rpc("talent_scores", { p_user_ids: [profile.id] });
+    scores = (scoreRows ?? [])[0];
+    scoresQueryError = scoresReadError;
+  }
 
   // D45: the manager is a field of the personal data; each section shows its own error.
   const [personalError, feedbackError, scoresError] = await Promise.all([
@@ -161,49 +176,53 @@ export default async function ProfilePage() {
         </dl>
       </section>
 
-      {/* 9-Box scores */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
-        <h2 className="mb-4 text-lg font-semibold text-fg">
-          {t.talentReview}
-        </h2>
-        {scoresError ? (
-          <LoadError message={scoresError} />
-        ) : (
-          <div className="flex gap-12">
-            <ScoreCircle label={t.performance} value={scores?.performance_score ?? null} />
-            <ScoreCircle label={t.potential} value={scores?.potential_score ?? null} />
-          </div>
-        )}
-      </section>
+      {showPerformance && (
+        <>
+          {/* 9-Box scores */}
+          <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
+            <h2 className="mb-4 text-lg font-semibold text-fg">
+              {t.talentReview}
+            </h2>
+            {scoresError ? (
+              <LoadError message={scoresError} />
+            ) : (
+              <div className="flex gap-12">
+                <ScoreCircle label={t.performance} value={scores?.performance_score ?? null} />
+                <ScoreCircle label={t.potential} value={scores?.potential_score ?? null} />
+              </div>
+            )}
+          </section>
 
-      {/* Feedback */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
-        <h2 className="mb-4 text-lg font-semibold text-fg">
-          {t.feedbackReceived}
-        </h2>
-        {feedbackError ? (
-          <LoadError message={feedbackError} />
-        ) : feedback && feedback.length > 0 ? (
-          <ul className="space-y-3">
-            {feedback.map((f) => (
-              <li
-                key={f.id}
-                className="rounded-lg border border-line px-4 py-3"
-              >
-                <div className="flex items-center gap-2">
-                  <Badge enumName="FeedbackCategory" value={f.category} />
-                  <span className="text-xs text-fg-subtle">
-                    {formatInstant(f.created_at, timeZone, { withTime: false })}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-fg-muted">{f.content}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-fg-subtle">{t.noFeedback}</p>
-        )}
-      </section>
+          {/* Feedback */}
+          <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
+            <h2 className="mb-4 text-lg font-semibold text-fg">
+              {t.feedbackReceived}
+            </h2>
+            {feedbackError ? (
+              <LoadError message={feedbackError} />
+            ) : feedback.length > 0 ? (
+              <ul className="space-y-3">
+                {feedback.map((f) => (
+                  <li
+                    key={f.id}
+                    className="rounded-lg border border-line px-4 py-3"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Badge enumName="FeedbackCategory" value={f.category} />
+                      <span className="text-xs text-fg-subtle">
+                        {formatInstant(f.created_at, timeZone, { withTime: false })}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-fg-muted">{f.content}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-fg-subtle">{t.noFeedback}</p>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

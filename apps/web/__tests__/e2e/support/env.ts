@@ -81,6 +81,8 @@ type Accounts = {
   arrastre: { subjectId: string };
   /** D18 (PR 7f-3): the request and the workflow's draft that the walk with Glass opens by id (E2E_VIDRIO). */
   vidrio: { requestId: string; definitionId: string };
+  /** D64 (PR 3d): what module-off.spec.ts writes for the employee, and the cleanup takes away (E2E_MODULE_OFF). */
+  moduleOff: { goal: string; feedback: string; performance: number; potential: number };
 };
 
 function privateDir(): string {

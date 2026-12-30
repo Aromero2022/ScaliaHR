@@ -28,6 +28,9 @@ export const PERMISSION_MODULE_MAP: Record<string, string> = {
   pos_mgmt: "is_pos_mgmt_active",
 };
 
+/** The prefixes of the platform's own keys: no module turns them off. rbp_module_active() names the same (__tests__/integration/module-enabled.test.ts). */
+export const PLATFORM_PREFIXES: ReadonlySet<string> = new Set(["admin", "admin_center", "arco"]);
+
 // --- Permission context: loaded once per request via React.cache() ---
 
 type GrantRow = {
@@ -83,6 +86,12 @@ const loadPermissionContextCached = cache(loadPermissionContext);
 
 // --- Evaluation against preloaded context ---
 
+/** D64 (PR 3d): a key whose prefix is neither a module's nor the platform's is off, as in rbp_module_active(). */
+function moduleInactive(ctx: PermissionContext, permissionKey: string): boolean {
+  const prefix = permissionKey.split(".")[0];
+  return !PLATFORM_PREFIXES.has(prefix) && ctx.moduleFlags[prefix] !== true;
+}
+
 function evaluateFromContext(
   ctx: PermissionContext,
   userId: string,
@@ -90,8 +99,7 @@ function evaluateFromContext(
   action: RbpAction,
   fieldKey?: string,
 ): CanResult {
-  const modulePrefix = permissionKey.split(".")[0];
-  if (PERMISSION_MODULE_MAP[modulePrefix] && !ctx.moduleFlags[modulePrefix]) {
+  if (moduleInactive(ctx, permissionKey)) {
     return { allowed: false, reason: "module_inactive" };
   }
 
@@ -127,8 +135,7 @@ async function evaluateTargetPopulation(
   targetUserId: string,
   fieldKey?: string,
 ): Promise<CanResult> {
-  const modulePrefix = permissionKey.split(".")[0];
-  if (PERMISSION_MODULE_MAP[modulePrefix] && !ctx.moduleFlags[modulePrefix]) {
+  if (moduleInactive(ctx, permissionKey)) {
     return { allowed: false, reason: "module_inactive" };
   }
 

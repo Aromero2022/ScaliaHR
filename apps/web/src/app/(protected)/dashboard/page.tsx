@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { enumLabel, messages } from "@/lib/i18n/es-MX";
 import { formatDateOnly } from "@/lib/format/dates";
@@ -70,19 +71,29 @@ export default async function DashboardPage() {
     totalDepts = deptRes.count;
   }
 
+  // D64 (PR 3d): goals and scores are Desempeño's; with the module off they are neither read nor shown.
   // D47: performance_score and potential_score are only readable through
   // talent_scores() (own, or the population of ec.manage_employees).
-  const { data: scoreRows, error: scoresQueryError } = await supabase.rpc("talent_scores", { p_user_ids: [profile.id] });
-  const scoresError = await queryErrorMessage("dashboard.scores", scoresQueryError);
-  const scores = (scoreRows ?? [])[0] as { performance_score: number | null; potential_score: number | null } | undefined;
+  const showPerformance = claims.tenantId ? await isModuleEnabled(claims.tenantId, "pmgm") : false;
 
-  const { data: recentGoals, error: goalsQueryError } = await supabase
-    .from("performance_goals")
-    .select("*")
-    .eq("user_id", profile.id)
-    .order("created_at", { ascending: false })
-    .limit(5);
-  const goalsError = await queryErrorMessage("dashboard.goals", goalsQueryError);
+  let scoresError: string | null = null;
+  let scores: { performance_score: number | null; potential_score: number | null } | undefined;
+  let goalsError: string | null = null;
+  let recentGoals: { id: string; title: string; status: string; period_start: string; period_end: string }[] = [];
+  if (showPerformance) {
+    const { data: scoreRows, error: scoresQueryError } = await supabase.rpc("talent_scores", { p_user_ids: [profile.id] });
+    scoresError = await queryErrorMessage("dashboard.scores", scoresQueryError);
+    scores = (scoreRows ?? [])[0];
+
+    const { data: goals, error: goalsQueryError } = await supabase
+      .from("performance_goals")
+      .select("*")
+      .eq("user_id", profile.id)
+      .order("created_at", { ascending: false })
+      .limit(5);
+    goalsError = await queryErrorMessage("dashboard.goals", goalsQueryError);
+    recentGoals = goals ?? [];
+  }
 
   return (
     <div className="space-y-8">
@@ -105,20 +116,22 @@ export default async function DashboardPage() {
       {/* KPI Cards */}
       {kpiError && <LoadError message={kpiError} />}
       {scoresError && <LoadError message={scoresError} />}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4">
-        {canViewTenantKpis && !kpiError && (
-          <>
-            <StatCard label={t.activeEmployees} value={totalEmployees ?? 0} tone="accent" />
-            <StatCard label={t.departments} value={totalDepts ?? 0} tone="success" />
-          </>
-        )}
-        {!scoresError && (
-          <>
-            <StatCard label={t.performanceScore} value={scores?.performance_score ?? messages.common.empty} tone="warning" />
-            <StatCard label={t.potentialScore} value={scores?.potential_score ?? messages.common.empty} tone="category-2" />
-          </>
-        )}
-      </div>
+      {(canViewTenantKpis || showPerformance) && (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4">
+          {canViewTenantKpis && !kpiError && (
+            <>
+              <StatCard label={t.activeEmployees} value={totalEmployees ?? 0} tone="accent" />
+              <StatCard label={t.departments} value={totalDepts ?? 0} tone="success" />
+            </>
+          )}
+          {showPerformance && !scoresError && (
+            <>
+              <StatCard label={t.performanceScore} value={scores?.performance_score ?? messages.common.empty} tone="warning" />
+              <StatCard label={t.potentialScore} value={scores?.potential_score ?? messages.common.empty} tone="category-2" />
+            </>
+          )}
+        </div>
+      )}
 
       {/* 9c PR 6d: the dashboard grid. Information and goals side by side when
           two 26rem columns and the gap fit, one column below that (1.4.10).
@@ -141,35 +154,37 @@ export default async function DashboardPage() {
       </section>
 
       {/* Goals */}
-      <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
-        <h2 className="mb-4 text-lg font-semibold text-fg">
-          {t.myGoals}
-        </h2>
-        {goalsError ? (
-          <LoadError message={goalsError} />
-        ) : recentGoals && recentGoals.length > 0 ? (
-          <div className="space-y-3">
-            {recentGoals.map((g) => (
-              <div
-                key={g.id}
-                className="flex items-center justify-between rounded-lg border border-line px-4 py-3"
-              >
-                <div>
-                  <p className="font-medium text-fg">{g.title}</p>
-                  <p className="text-xs text-fg-subtle">
-                    {formatDateOnly(g.period_start)} → {formatDateOnly(g.period_end)}
-                  </p>
+      {showPerformance && (
+        <section data-glass-card className="rounded-xl border border-line bg-surface p-card">
+          <h2 className="mb-4 text-lg font-semibold text-fg">
+            {t.myGoals}
+          </h2>
+          {goalsError ? (
+            <LoadError message={goalsError} />
+          ) : recentGoals.length > 0 ? (
+            <div className="space-y-3">
+              {recentGoals.map((g) => (
+                <div
+                  key={g.id}
+                  className="flex items-center justify-between rounded-lg border border-line px-4 py-3"
+                >
+                  <div>
+                    <p className="font-medium text-fg">{g.title}</p>
+                    <p className="text-xs text-fg-subtle">
+                      {formatDateOnly(g.period_start)} → {formatDateOnly(g.period_end)}
+                    </p>
+                  </div>
+                  <Badge enumName="GoalStatus" value={g.status} />
                 </div>
-                <Badge enumName="GoalStatus" value={g.status} />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-fg-subtle">
-            {t.noGoals}
-          </p>
-        )}
-      </section>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-fg-subtle">
+              {t.noGoals}
+            </p>
+          )}
+        </section>
+      )}
       </div>
     </div>
   );

@@ -55,7 +55,7 @@ function setupQuerySequence(flags: unknown[], grants: unknown[], permissions: un
   });
 }
 
-const PERM = { permission_key: "employee.view", action: "view", field_key: null };
+const PERM = { permission_key: "ec.view_org_chart", action: "view", field_key: null };
 
 describe("can()", () => {
   beforeEach(() => {
@@ -65,24 +65,37 @@ describe("can()", () => {
 
   it("denies when user has no group membership", async () => {
     setupQuerySequence(
-      [{}],   // tenant flags
+      [{ is_ec_active: true }],   // tenant flags
       [],     // grants (empty → no_group_membership)
       [],     // permissions
     );
-    const result = await can(USER_A, "employee.view", "view");
+    const result = await can(USER_A, "ec.view_org_chart", "view");
     expect(result.allowed).toBe(false);
     expect(result.reason).toBe("no_group_membership");
   });
 
   it("denies when no matching permissions exist", async () => {
     setupQuerySequence(
-      [{}],
+      [{ is_ec_active: true }],
       [{ role_id: ROLE_1, target_population: "all" }],
       [],     // permissions empty → no_permission
     );
-    const result = await can(USER_A, "employee.view", "view");
+    const result = await can(USER_A, "ec.view_org_chart", "view");
     expect(result.allowed).toBe(false);
     expect(result.reason).toBe("no_permission");
+  });
+
+  it("denies a key whose prefix is neither a module's nor the platform's, even when a role holds it (D64, PR 3d)", async () => {
+    for (const key of ["employee.view", "nomina.ver", "constructor.x", "ec", ""]) {
+      for (const target of [undefined, USER_B]) {
+        setupQuerySequence([{}], [{ role_id: ROLE_1, target_population: "all" }], [{ role_id: ROLE_1, ...PERM, permission_key: key }]);
+        expect(await can(USER_A, key, "view", target), `${key} over ${target}`).toEqual({ allowed: false, reason: "module_inactive" });
+      }
+    }
+    for (const key of ["admin.x", "admin_center.access", "arco.manage"]) {
+      setupQuerySequence([{}], [{ role_id: ROLE_1, target_population: "all" }], [{ role_id: ROLE_1, ...PERM, permission_key: key }]);
+      expect((await can(USER_A, key, "view")).allowed, key).toBe(true);
+    }
   });
 
   it("denies when no tenant in claims", async () => {
@@ -94,7 +107,7 @@ describe("can()", () => {
       appRole: null,
       aal: "aal1",
     });
-    const result = await can(USER_A, "employee.view", "view");
+    const result = await can(USER_A, "ec.view_org_chart", "view");
     expect(result.allowed).toBe(false);
     expect(result.reason).toBe("no_tenant");
   });
@@ -102,21 +115,21 @@ describe("can()", () => {
   describe("target_population: all", () => {
     it("allows access to any target user", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "all" }],
         [{ role_id: ROLE_1, ...PERM }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(true);
     });
 
     it("allows access when no target is specified", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "all" }],
         [{ role_id: ROLE_1, ...PERM }],
       );
-      const result = await can(USER_A, "employee.view", "view");
+      const result = await can(USER_A, "ec.view_org_chart", "view");
       expect(result.allowed).toBe(true);
     });
   });
@@ -124,21 +137,21 @@ describe("can()", () => {
   describe("target_population: self", () => {
     it("allows when target is the actor", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "self" }],
         [{ role_id: ROLE_1, ...PERM }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_A);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_A);
       expect(result.allowed).toBe(true);
     });
 
     it("denies when target is a different user", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "self" }],
         [{ role_id: ROLE_1, ...PERM }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(false);
       expect(result.reason).toBe("target_population_mismatch");
     });
@@ -147,35 +160,35 @@ describe("can()", () => {
   describe("target_population: same_department", () => {
     it("allows when actor and target share a department", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "same_department" }],
         [{ role_id: ROLE_1, ...PERM }],
         [{ match: true }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(true);
     });
 
     it("denies when actor and target are in different departments", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "same_department" }],
         [{ role_id: ROLE_1, ...PERM }],
         [{ match: false }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(false);
       expect(result.reason).toBe("target_population_mismatch");
     });
 
     it("denies when either user has no department", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "same_department" }],
         [{ role_id: ROLE_1, ...PERM }],
         [],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(false);
     });
   });
@@ -183,12 +196,12 @@ describe("can()", () => {
   describe("target_population: all_reports (D63)", () => {
     it("asks rbp_target_in_population for all_reports and allows on a match", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "all_reports" }],
         [{ role_id: ROLE_1, ...PERM }],
         [{ match: true }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(true);
       expect(mockQueryRaw).toHaveBeenCalledTimes(2);
       expect(JSON.stringify(mockQueryRaw.mock.calls[1])).toContain("all_reports");
@@ -196,12 +209,12 @@ describe("can()", () => {
 
     it("denies when the target is not below the actor", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "all_reports" }],
         [{ role_id: ROLE_1, ...PERM }],
         [{ match: false }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(false);
       expect(result.reason).toBe("target_population_mismatch");
     });
@@ -210,7 +223,7 @@ describe("can()", () => {
   describe("several grants (D47)", () => {
     it("an all grant allows any target even when a direct_reports grant comes first", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [
           { role_id: "role-manager", target_population: "direct_reports" },
           { role_id: "role-hr", target_population: "all" },
@@ -221,7 +234,7 @@ describe("can()", () => {
         ],
         [{ match: false }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(true);
       // The all grant answers without asking the database about the population.
       expect(mockQueryRaw).toHaveBeenCalledTimes(1);
@@ -229,7 +242,7 @@ describe("can()", () => {
 
     it("asks rbp_target_in_population for each population that grants the permission", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [
           { role_id: "role-a", target_population: "direct_reports" },
           { role_id: "role-b", target_population: "same_department" },
@@ -241,7 +254,7 @@ describe("can()", () => {
         [{ match: false }],
         [{ match: true }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(true);
       const populations = mockQueryRaw.mock.calls.slice(1).map((call) => (call[0] as { values: unknown[] }).values.at(-1));
       expect(populations).toEqual(["direct_reports", "same_department"]);
@@ -251,35 +264,35 @@ describe("can()", () => {
   describe("target_population: direct_reports", () => {
     it("allows when target's manager_id matches actor", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "direct_reports" }],
         [{ role_id: ROLE_1, ...PERM }],
         [{ match: true }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(true);
     });
 
     it("denies when target's manager is someone else", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "direct_reports" }],
         [{ role_id: ROLE_1, ...PERM }],
         [{ match: false }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(false);
       expect(result.reason).toBe("target_population_mismatch");
     });
 
     it("denies when target has no manager", async () => {
       setupQuerySequence(
-        [{}],
+        [{ is_ec_active: true }],
         [{ role_id: ROLE_1, target_population: "direct_reports" }],
         [{ role_id: ROLE_1, ...PERM }],
         [{ manager_id: null }],
       );
-      const result = await can(USER_A, "employee.view", "view", USER_B);
+      const result = await can(USER_A, "ec.view_org_chart", "view", USER_B);
       expect(result.allowed).toBe(false);
     });
   });

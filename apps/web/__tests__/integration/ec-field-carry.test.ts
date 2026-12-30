@@ -838,24 +838,46 @@ describe("the writer's audit entry (D73)", () => {
     const [a, b] = worlds;
     const person = await subject(b);
     const before = await openJob(person.userId);
+    const start = nextStart();
+    const claims = (world: typeof a) =>
+      db.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: world.editor.authId, tenant_id: world.tenant.id, role: "authenticated", aal: "aal2" }),
+      ]);
+    const write = (client = db) =>
+      client.query("SELECT public.ec_write_effective_record($1, $2, 'ec_job_information', $3, $4::jsonb, $5::date)", [
+        b.tenant.id,
+        b.editor.userId,
+        person.userId,
+        JSON.stringify({ job_title: "Sin bitácora", event_reason: "PROMOTION" }),
+        start,
+      ]);
+    // Without a session (a new connection, which never had claims) the fields are writable, and the tenant written is no
+    // session's: write_audit_log() has none to record.
+    const bare = new pg.Client({ connectionString: env.dbUrl });
+    await bare.connect();
+    try {
+      await expect(write(bare)).rejects.toMatchObject({ code: "P0001", message: "ec.audit_failed", hint: "P0001" });
+    } finally {
+      await bare.end();
+    }
+    expect(await openJob(person.userId)).toEqual(before);
     await db.query("BEGIN");
     try {
-      // The session is of one tenant and the write of the other: write_audit_log() would record the wrong one.
-      await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
-        JSON.stringify({ sub: a.editor.authId, tenant_id: a.tenant.id, role: "authenticated", aal: "aal2" }),
-      ]);
       await db.query("SAVEPOINT write");
-      await expect(
-        db.query("SELECT public.ec_write_effective_record($1, $2, 'ec_job_information', $3, $4::jsonb, $5::date)", [
-          b.tenant.id,
-          b.editor.userId,
-          person.userId,
-          JSON.stringify({ job_title: "Sin bitácora", event_reason: "PROMOTION" }),
-          nextStart(),
-        ]),
-      ).rejects.toMatchObject({ code: "P0001", message: "ec.audit_failed", hint: "P0001" });
+      // The session is of one tenant and the write of the other: since D64 (PR 3d) no field is writable there, so it never reaches the audit entry.
+      await claims(a);
+      await expect(write()).rejects.toMatchObject({ code: "42501" });
+      await db.query("ROLLBACK TO SAVEPOINT write");
+      // Its own tenant, and an audit log that refuses the entry.
+      await claims(b);
+      await db.query("CREATE FUNCTION pg_temp.refuse_entry() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$");
+      await db.query("CREATE TRIGGER refuse_entry BEFORE INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_entry()");
+      await expect(write()).rejects.toMatchObject({ code: "P0001", message: "ec.audit_failed", hint: "P0001" });
       await db.query("ROLLBACK TO SAVEPOINT write");
       expect(await openJob(person.userId)).toEqual(before);
+      // The same write is accepted once the log takes its entry.
+      await claims(b);
+      await write();
     } finally {
       await db.query("ROLLBACK");
     }

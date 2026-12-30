@@ -51,6 +51,8 @@ export const messages = {
     // D45: what a section or a page shows when its query fails; safeError() adds the request id.
     sectionLoadError: "No se pudo cargar esta información.",
     pageLoadError: "No se pudo cargar esta página.",
+    // D64 (PR 3d): what a module's action answers while the module is off.
+    moduleInactive: "Este módulo no está activo en tu empresa",
   },
   app: {
     name: "Scalia HR",

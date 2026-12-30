@@ -1,8 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
-import { redirect, notFound } from "next/navigation";
-import { getModuleFlags } from "@/lib/tenant/get-module-flags";
-import { isModuleRouteBlocked } from "@/lib/tenant/module-guards";
+import { redirect } from "next/navigation";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import { can, canAny } from "@/lib/authz/can";
 import AccessDenied from "@/components/access-denied";
 import SkillsHubDashboard from "@/components/skills-hub-dashboard";
@@ -49,10 +48,7 @@ export default async function SkillsHubPage() {
 
   if (!bizUser) redirect("/login");
 
-  const flags = await getModuleFlags(claims.tenantId);
-  if (isModuleRouteBlocked("/skills-hub", flags)) {
-    notFound();
-  }
+  if (!(await isModuleEnabled(claims.tenantId, "tih"))) redirect("/dashboard");
 
   // D41: the menu hides Talent Hub without this permission, so the page refuses
   // it too, like every other module page; the menu is never the guard.

@@ -23,6 +23,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: () => mockGetClaims() }));
 vi.mock("@/lib/authz/can", () => ({ can: (...args: unknown[]) => mockCan(...args) }));
+// D64 (PR 3d): the module is on; module-actions-guard.test.ts turns it off.
+vi.mock("@/lib/tenant/module-enabled", () => ({ isModuleEnabled: async () => true }));
 vi.mock("@/lib/ec/fields-in-force", () => ({ readFieldsInForce: (...args: unknown[]) => mockReadFieldsInForce(...args) }));
 vi.mock("@/lib/audit/log", () => ({ writeAuditLog: (...args: unknown[]) => mockAudit(...args) }));
 vi.mock("@/lib/log/logger", () => ({ log: (...args: unknown[]) => mockLog(...args) }));

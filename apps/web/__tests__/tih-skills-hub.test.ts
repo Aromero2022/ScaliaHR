@@ -27,6 +27,8 @@ vi.mock("next/cache", () => ({
 
 // getModuleFlags reads through prisma_app (D35); an unknown tenant has no row.
 const mockModuleFlagsQuery = vi.fn(async () => [] as unknown[]);
+// D64 (PR 3d): Talento is on for the actions; the tests of the module off say so.
+const TIH_ON = [{ is_tih_active: true }];
 // getCurrentUser reads the employee row with its claims in one transaction (D35, PR 7h-1).
 vi.mock("@/lib/db/tenant-client", () => ({
   prisma: {
@@ -133,6 +135,7 @@ function mockSupabase(options?: {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mockModuleFlagsQuery.mockResolvedValue(TIH_ON);
 });
 
 describe("updateSelfAssessment", () => {
@@ -309,6 +312,7 @@ describe("updateJobRoleSkill — permission gating", () => {
 
 describe("skills-hub page module gating", () => {
   it("is_tih_active defaults to false when tenant not found", async () => {
+    mockModuleFlagsQuery.mockResolvedValue([]);
     const { getModuleFlags } = await import("../src/lib/tenant/get-module-flags");
     const flags = await getModuleFlags("nonexistent-tenant");
     expect(flags.is_tih_active).toBe(false);

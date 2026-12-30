@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import { writeAuditLog } from "@/lib/audit/log";
 import { can } from "@/lib/authz/can";
 import { userIdSchema } from "@/lib/authz/user-id";
@@ -322,6 +323,8 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const ctx = await getActorContext();
   if (typeof ctx === "string") return { success: false, error: ctx };
 
+  if (!(await isModuleEnabled(ctx.tenantId, "ec"))) return { success: false, error: messages.common.moduleInactive };
+
   const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.employeeId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
@@ -591,6 +594,8 @@ export async function createJobChange(
   const mfa = await needsMfa();
   if (mfa) return { success: false, error: mfa };
 
+  if (!(await isModuleEnabled(ctx.tenantId, "ec"))) return { success: false, error: messages.common.moduleInactive };
+
   const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.userId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
@@ -696,6 +701,8 @@ export async function createCompensationChange(
 
   const mfa = await needsMfa();
   if (mfa) return { success: false, error: mfa };
+
+  if (!(await isModuleEnabled(ctx.tenantId, "ec"))) return { success: false, error: messages.common.moduleInactive };
 
   const { allowed } = await can(ctx.actorId, "ec.manage_compensation", "edit", parsed.data.userId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar sueldos" };
@@ -822,6 +829,8 @@ export async function createPersonalInfoChange(
 
   const mfa = await needsMfa();
   if (mfa) return { success: false, error: mfa };
+
+  if (!(await isModuleEnabled(ctx.tenantId, "ec"))) return { success: false, error: messages.common.moduleInactive };
 
   const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.userId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };

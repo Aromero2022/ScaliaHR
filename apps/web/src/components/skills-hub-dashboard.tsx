@@ -436,7 +436,7 @@ function LevelSelector({
       >
         {messages.common.cancel}
       </button>
-      {error && <span className="text-xs text-danger-fg">{error}</span>}
+      {error && <span role="alert" className="text-xs text-danger-fg">{error}</span>}
     </div>
   );
 }
@@ -857,7 +857,7 @@ function ManagerLevelSelector({
       >
         {messages.common.cancel}
       </button>
-      {error && <span className="text-xs text-danger-fg">{error}</span>}
+      {error && <span role="alert" className="text-xs text-danger-fg">{error}</span>}
     </div>
   );
 }
