@@ -19,7 +19,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  36 resultados.
+  40 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -166,6 +166,64 @@
   end of cell, Ver perfil de Hugo Benítez
 » siguiente elemento
   end of row, Hugo Benítez hugo.benitez@acme.dev Benefits Analyst Executive EMP-035 Activo Ver perfil de Hugo Benítez
+» siguiente elemento
+  row, Nicolás Bravo nicolas.bravo@acme.dev Communications Specialist Executive EMP-039 Activo Ver perfil de Nicolás Bravo
+» siguiente elemento
+  cell, Nicolás Bravo nicolas.bravo@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Nicolás
+» siguiente elemento
+  Bravo
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  nicolas.bravo@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Nicolás Bravo nicolas.bravo@acme.dev
+» siguiente elemento
+  cell, Communications Specialist
+» siguiente elemento
+  Communications Specialist
+» siguiente elemento
+  end of cell, Communications Specialist
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-039
+» siguiente elemento
+  EMP-039
+» siguiente elemento
+  end of cell, EMP-039
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Nicolás Bravo
+» siguiente elemento
+  link, Ver perfil de Nicolás Bravo
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Nicolás Bravo
+» siguiente elemento
+  end of link, Ver perfil de Nicolás Bravo
+» siguiente elemento
+  end of cell, Ver perfil de Nicolás Bravo
+» siguiente elemento
+  end of row, Nicolás Bravo nicolas.bravo@acme.dev Communications Specialist Executive EMP-039 Activo Ver perfil de Nicolás Bravo
 » siguiente elemento
   row, Renata Campos renata.campos@acme.dev Facilities Coordinator Executive EMP-028 Activo Ver perfil de Renata Campos
 » siguiente elemento
@@ -631,6 +689,64 @@
 » siguiente elemento
   end of row, Ricardo Flores ricardo.flores@acme.dev Backend Developer Backend EMP-014 Activo Ver perfil de Ricardo Flores
 » siguiente elemento
+  row, Abril Fuentes abril.fuentes@acme.dev Training Coordinator Executive EMP-040 Activo Ver perfil de Abril Fuentes
+» siguiente elemento
+  cell, Abril Fuentes abril.fuentes@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Abril
+» siguiente elemento
+  Fuentes
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  abril.fuentes@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Abril Fuentes abril.fuentes@acme.dev
+» siguiente elemento
+  cell, Training Coordinator
+» siguiente elemento
+  Training Coordinator
+» siguiente elemento
+  end of cell, Training Coordinator
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-040
+» siguiente elemento
+  EMP-040
+» siguiente elemento
+  end of cell, EMP-040
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Abril Fuentes
+» siguiente elemento
+  link, Ver perfil de Abril Fuentes
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Abril Fuentes
+» siguiente elemento
+  end of link, Ver perfil de Abril Fuentes
+» siguiente elemento
+  end of cell, Ver perfil de Abril Fuentes
+» siguiente elemento
+  end of row, Abril Fuentes abril.fuentes@acme.dev Training Coordinator Executive EMP-040 Activo Ver perfil de Abril Fuentes
+» siguiente elemento
   row, Roberto García roberto.garcia@acme.dev Frontend Engineer Frontend EMP-007 Activo Ver perfil de Roberto García
 » siguiente elemento
   cell, Roberto García roberto.garcia@acme.dev
@@ -979,6 +1095,64 @@
 » siguiente elemento
   end of row, María López maria.lopez@acme.dev VP of Sales Sales EMP-003 Activo Ver perfil de María López
 » siguiente elemento
+  row, Teresa Lozano teresa.lozano@acme.dev Brand Designer Executive EMP-037 Activo Ver perfil de Teresa Lozano
+» siguiente elemento
+  cell, Teresa Lozano teresa.lozano@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Teresa
+» siguiente elemento
+  Lozano
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  teresa.lozano@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Teresa Lozano teresa.lozano@acme.dev
+» siguiente elemento
+  cell, Brand Designer
+» siguiente elemento
+  Brand Designer
+» siguiente elemento
+  end of cell, Brand Designer
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-037
+» siguiente elemento
+  EMP-037
+» siguiente elemento
+  end of cell, EMP-037
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Teresa Lozano
+» siguiente elemento
+  link, Ver perfil de Teresa Lozano
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Teresa Lozano
+» siguiente elemento
+  end of link, Ver perfil de Teresa Lozano
+» siguiente elemento
+  end of cell, Ver perfil de Teresa Lozano
+» siguiente elemento
+  end of row, Teresa Lozano teresa.lozano@acme.dev Brand Designer Executive EMP-037 Activo Ver perfil de Teresa Lozano
+» siguiente elemento
   row, Elena Martínez elena.martinez@acme.dev CEO Executive EMP-001 Activo Ver perfil de Elena Martínez
 » siguiente elemento
   cell, Elena Martínez elena.martinez@acme.dev
@@ -1036,6 +1210,78 @@
   end of cell, Ver perfil de Elena Martínez
 » siguiente elemento
   end of row, Elena Martínez elena.martinez@acme.dev CEO Executive EMP-001 Activo Ver perfil de Elena Martínez
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Empleados
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Mostrando 1–20 de 40
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Anterior
+» siguiente elemento
+  1
+» siguiente elemento
+  /
+» siguiente elemento
+  2
+» siguiente elemento
+  link, Siguiente
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /employees?page=2
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Empleados, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Directorio de empleados activos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  40 resultados.
+» siguiente elemento
+  end of status
+» siguiente elemento
+  table, Empleados
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  columnheader, Empleado
+» siguiente elemento
+  columnheader, Puesto
+» siguiente elemento
+  columnheader, Departamento
+» siguiente elemento
+  columnheader, Número de empleado
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
 » siguiente elemento
   row, Julio Medina julio.medina@acme.dev Maintenance Technician Executive EMP-030 Activo Ver perfil de Julio Medina
 » siguiente elemento
@@ -1210,78 +1456,6 @@
   end of cell, Ver perfil de Sofía Méndez
 » siguiente elemento
   end of row, Sofía Méndez sofia.mendez@acme.dev Backend Engineer Backend EMP-008 Activo Ver perfil de Sofía Méndez
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  end of table, Empleados
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Mostrando 1–20 de 36
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  Anterior
-» siguiente elemento
-  1
-» siguiente elemento
-  /
-» siguiente elemento
-  2
-» siguiente elemento
-  link, Siguiente
-» activar (carga una página nueva)
-  (nada)
-» lector iniciado en /employees?page=2
-  document
-» siguiente región: principal
-  main
-» siguiente elemento
-  heading, Empleados, level 1
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Directorio de empleados activos
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  Buscar empleados
-» siguiente elemento
-  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
-» siguiente elemento
-  status
-» siguiente elemento
-  36 resultados.
-» siguiente elemento
-  end of status
-» siguiente elemento
-  table, Empleados
-» siguiente elemento
-  rowgroup
-» siguiente elemento
-  row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  columnheader, Empleado
-» siguiente elemento
-  columnheader, Puesto
-» siguiente elemento
-  columnheader, Departamento
-» siguiente elemento
-  columnheader, Número de empleado
-» siguiente elemento
-  columnheader, Estado
-» siguiente elemento
-  columnheader, Acciones
-» siguiente elemento
-  Acciones
-» siguiente elemento
-  end of columnheader, Acciones
-» siguiente elemento
-  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  rowgroup
 » siguiente elemento
   row, Gabriela Morales gabriela.morales@acme.dev Frontend Developer Frontend EMP-011 Activo Ver perfil de Gabriela Morales
 » siguiente elemento
@@ -2153,6 +2327,64 @@
 » siguiente elemento
   end of row, Isabel Torres isabel.torres@acme.dev Backend Developer Backend EMP-015 Activo Ver perfil de Isabel Torres
 » siguiente elemento
+  row, Irene Valdés irene.valdes@acme.dev HR Systems Analyst Executive EMP-038 Activo Ver perfil de Irene Valdés
+» siguiente elemento
+  cell, Irene Valdés irene.valdes@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Irene
+» siguiente elemento
+  Valdés
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  irene.valdes@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Irene Valdés irene.valdes@acme.dev
+» siguiente elemento
+  cell, HR Systems Analyst
+» siguiente elemento
+  HR Systems Analyst
+» siguiente elemento
+  end of cell, HR Systems Analyst
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-038
+» siguiente elemento
+  EMP-038
+» siguiente elemento
+  end of cell, EMP-038
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Irene Valdés
+» siguiente elemento
+  link, Ver perfil de Irene Valdés
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Irene Valdés
+» siguiente elemento
+  end of link, Ver perfil de Irene Valdés
+» siguiente elemento
+  end of cell, Ver perfil de Irene Valdés
+» siguiente elemento
+  end of row, Irene Valdés irene.valdes@acme.dev HR Systems Analyst Executive EMP-038 Activo Ver perfil de Irene Valdés
+» siguiente elemento
   row, Miguel Vargas miguel.vargas@acme.dev DevOps Engineer Backend EMP-016 Activo Ver perfil de Miguel Vargas
 » siguiente elemento
   cell, Miguel Vargas miguel.vargas@acme.dev
@@ -2217,7 +2449,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 21–36 de 36
+  Mostrando 21–40 de 40
 » siguiente elemento
   end of paragraph
 » siguiente elemento

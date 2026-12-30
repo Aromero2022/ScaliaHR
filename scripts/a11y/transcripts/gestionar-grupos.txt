@@ -13,13 +13,13 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  heading, Grupos de permiso (5), level 2
+  heading, Grupos de permiso (6), level 2
 » siguiente elemento
   button, Nuevo grupo
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 5
+  listitem, level 1, position 1, set size 6
 » siguiente elemento
   button, [e2e] Arrastre: a quien Estático Sin descripción 1 miembro, not expanded
 » siguiente elemento
@@ -33,9 +33,9 @@
 » siguiente elemento
   end of button, [e2e] Arrastre: a quien Estático Sin descripción 1 miembro, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 5
+  end of listitem, level 1, position 1, set size 6
 » siguiente elemento
-  listitem, level 1, position 2, set size 5
+  listitem, level 1, position 2, set size 6
 » siguiente elemento
   button, [e2e] Arrastre: quien escribe Estático Sin descripción 1 miembro, not expanded
 » siguiente elemento
@@ -49,11 +49,27 @@
 » siguiente elemento
   end of button, [e2e] Arrastre: quien escribe Estático Sin descripción 1 miembro, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 5
+  end of listitem, level 1, position 2, set size 6
 » siguiente elemento
-  listitem, level 1, position 3, set size 5
+  listitem, level 1, position 3, set size 6
 » siguiente elemento
-  button, All Administrators Estático Users with HR admin access 22 miembros, not expanded
+  button, [e2e] Tema: quien lo cambia Estático Sin descripción 2 miembros, not expanded
+» siguiente elemento
+  [e2e] Tema: quien lo cambia
+» siguiente elemento
+  Estático
+» siguiente elemento
+  Sin descripción
+» siguiente elemento
+  2 miembros
+» siguiente elemento
+  end of button, [e2e] Tema: quien lo cambia Estático Sin descripción 2 miembros, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 6
+» siguiente elemento
+  listitem, level 1, position 4, set size 6
+» siguiente elemento
+  button, All Administrators Estático Users with HR admin access 23 miembros, not expanded
 » siguiente elemento
   All Administrators
 » siguiente elemento
@@ -61,15 +77,15 @@
 » siguiente elemento
   Users with HR admin access
 » siguiente elemento
-  22 miembros
+  23 miembros
 » siguiente elemento
-  end of button, All Administrators Estático Users with HR admin access 22 miembros, not expanded
+  end of button, All Administrators Estático Users with HR admin access 23 miembros, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 5
+  end of listitem, level 1, position 4, set size 6
 » siguiente elemento
-  listitem, level 1, position 4, set size 5
+  listitem, level 1, position 5, set size 6
 » siguiente elemento
-  button, All Employees Dinámico Del sistema Every active employee in the tenant 36 miembros, not expanded
+  button, All Employees Dinámico Del sistema Every active employee in the tenant 40 miembros, not expanded
 » activar
   (nada)
 » siguiente elemento
@@ -81,9 +97,9 @@
 » siguiente elemento
   Every active employee in the tenant
 » siguiente elemento
-  36 miembros
+  40 miembros
 » siguiente elemento
-  end of button, All Employees Dinámico Del sistema Every active employee in the tenant 36 miembros, 1 control, expanded
+  end of button, All Employees Dinámico Del sistema Every active employee in the tenant 40 miembros, 1 control, expanded
 » siguiente elemento
   paragraph
 » siguiente elemento

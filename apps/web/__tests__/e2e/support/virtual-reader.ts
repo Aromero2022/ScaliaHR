@@ -7,9 +7,9 @@
 // real keyboard, and the reader follows the focus. Each step is written to a
 // transcript with what the reader said after it, live regions included
 // («polite: …»). The transcripts go to the artifacts, where the e2e's secret
-// scan reads them (scripts/e2e-accounts.mjs scan), and the same text, once
-// the walk passed, to scripts/a11y/transcripts in the repository. The
-// phrases are the library's (English roles and states), so the tests' exact
+// scan reads them (scripts/e2e-accounts.mjs scan), and once the walk passed
+// the same text is compared with scripts/a11y/transcripts in the repository:
+// a difference fails the walk's test (transcript-check.ts). The phrases are the library's (English roles and states), so the tests' exact
 // strings go with the pinned version in package.json.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,6 +17,8 @@ import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { Virtual } from "@guidepup/virtual-screen-reader";
 import { artifactsDir } from "./env";
+import { settleTranscript } from "./transcript-check";
+import { withStableMoments } from "./transcript-dates";
 
 type Command = keyof Virtual["commands"];
 /** What the init script and start() leave on the page's window. */
@@ -206,26 +208,22 @@ export class VirtualReader {
     return this.steps.slice(mark).flatMap((s) => s.said);
   }
 
-  /** The transcript as text: each step, then what was said after it, indented. */
+  /** The transcript as text: each step, then what was said after it, indented; the moments that change by themselves, as markers. */
   transcript(): string {
     const lines = [`# Transcripción del lector de pantalla virtual: ${this.name}`, ""];
     for (const { step, said } of this.steps) {
       lines.push(`» ${step}`, ...(said.length ? said.map((p) => `  ${p}`) : ["  (nada)"]));
     }
-    return `${lines.join("\n")}\n`;
+    return withStableMoments(this.name, `${lines.join("\n")}\n`);
   }
 
-  /**
-   * Writes the transcript to the artifacts and, when `toRepository`, to the
-   * repository's folder: a failed walk leaves the committed transcript as it was.
-   */
-  save(toRepository: boolean): void {
+  /** Writes the transcript to the artifacts and, when the walk passed, compares it with the repository's (transcript-check.ts). */
+  save(passed: boolean): void {
     const text = this.transcript();
-    const dirs = [path.join(artifactsDir(), "a11y", "transcripts"), ...(toRepository ? [REPO_TRANSCRIPTS] : [])];
-    for (const dir of dirs) {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, `${this.name}.txt`), text);
-    }
+    const artifacts = path.join(artifactsDir(), "a11y", "transcripts");
+    mkdirSync(artifacts, { recursive: true });
+    writeFileSync(path.join(artifacts, `${this.name}.txt`), text);
+    settleTranscript(path.join(REPO_TRANSCRIPTS, `${this.name}.txt`), text, passed);
   }
 
   /**
