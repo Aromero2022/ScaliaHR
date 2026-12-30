@@ -13500,9 +13500,9 @@ on, and what has no module is off. Accepted by the user on 2026-12-29 (the
   SECURITY DEFINER function is not inlined, and an SQL one called inside
   another is planned again on each call: under the D56 load, 1.27 ms on each
   page against 0.15 in main. It now reads the row once (0.27 ms), and so does
-  `rbp_module_active()`. A module added later goes in the three functions: the
-  migration's own check and `module-enabled.test.ts` (each module, on and off,
-  with each kind of session) fail if one of them answers differently.
+  `rbp_module_active()`. A module added later goes in the three functions:
+  `module-enabled.test.ts` (one module on at a time, and all of them with each
+  kind of session) fails if one of them answers differently.
 - **Observation.** No function reads `workflow_object_type_modules` any more.
   Removing it is a change of its own.
 

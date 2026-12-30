@@ -94,8 +94,10 @@ describe("module_enabled() (D64, PR 3d)", () => {
 
   // rbp_module_active() and tenant_module_flags() read the row themselves (12 nested calls cost 0.8 ms on each page).
   it("rbp_module_active() and tenant_module_flags() answer as it does under every session, module by module", async () => {
-    await setModules(db, a.id, { pmgm: true, tih: false, wfp: true });
-    await setModules(db, b.id, { pmgm: false, tih: true, wfp: false });
+    // Every module on in the tenant asked about: only the session can turn one into «no».
+    const everyModule = (on: boolean) => Object.fromEntries(TENANT_MODULES.filter((m) => m !== "ec").map((m) => [m, on]));
+    await setModules(db, a.id, everyModule(true));
+    await setModules(db, b.id, everyModule(false));
     const own = claimsOf(a.employee.token);
     const sessions: [string, Record<string, unknown> | string][] = [
       ["the tenant's", own],
@@ -122,7 +124,7 @@ describe("module_enabled() (D64, PR 3d)", () => {
               expect(await active(q, a.id, `${m}.key`), `${m}, key, session ${name}`).toBe(wanted[m]);
             }
             const answers = name === "the tenant's" || name === "none, left empty";
-            expect([wanted.pmgm, wanted.tih, wanted.wfp, wanted.ec], name).toEqual(answers ? [true, false, true, !ecOff] : [false, false, false, false]);
+            expect(wanted, name).toEqual(Object.fromEntries(TENANT_MODULES.map((m) => [m, answers && !(m === "ec" && ecOff)])));
             // The platform's keys do not depend on a module; an unknown prefix is off whatever the session.
             expect(await active(q, a.id, "admin.key"), name).toBe(true);
             expect(await active(q, a.id, "nomina.key"), name).toBe(false);
@@ -134,6 +136,28 @@ describe("module_enabled() (D64, PR 3d)", () => {
     }
     const { rows: unknown } = await db.query("SELECT * FROM public.tenant_module_flags('00000000-0000-4000-8000-00000000dead')");
     expect(unknown).toEqual([]);
+  });
+
+  it("each module answers for itself alone in the three: with only one on, no other says yes", async () => {
+    const q = new pg.Client({ connectionString: env.dbUrl });
+    await q.connect();
+    try {
+      for (const only of TENANT_MODULES) {
+        for (const claims of ["", claimsOf(a.employee.token)]) {
+          await withClaims(q, claims, async () => {
+            await setModules(q, a.id, Object.fromEntries(TENANT_MODULES.filter((m) => m !== "ec").map((m) => [m, m === only])));
+            await forceEcFlag(q, a.id, only === "ec");
+            const { rows } = await q.query<Record<string, boolean>>("SELECT * FROM public.tenant_module_flags($1)", [a.id]);
+            for (const m of TENANT_MODULES) {
+              const answers = [await enabled(q, a.id, m), rows[0][`is_${m}_active`], await active(q, a.id, `${m}.key`)];
+              expect(answers, `${m} with only ${only} on`).toEqual(Array(3).fill(m === only));
+            }
+          });
+        }
+      }
+    } finally {
+      await q.end();
+    }
   });
 
   it("answers false for EC when its value is off (forced: the database never has it off)", async () => {
