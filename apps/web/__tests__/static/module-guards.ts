@@ -193,7 +193,7 @@ const callsPermission = (node: ts.Node) =>
 
 /**
  * Data read or written: Prisma, or .from() or .rpc() of anything but a read of users (the actor's own row). A helper
- * that does it under another name is not seen here; module-actions-guard.test.ts runs the eleven actions and checks the order.
+ * that does it under another name is not seen here; module-actions-guard.test.ts runs the eleven actions and checks the order of their Supabase calls only.
  */
 const touchesData = (node: ts.Node) =>
   some(node, (n) => {
