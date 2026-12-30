@@ -31,6 +31,10 @@ const QUOTED = "Asunto Reconocible y Cuerpo Reconocible";
 const REPLY = `<${ADDRESS}> ${PERSON} ${ACTOR} ${QUOTED}`;
 const SENSITIVE = [ADDRESS, "ximena.quetzal", "destinataria", "Ximena", "Quetzalc", "Baltazar", "Tlacuache", "Reconocible"];
 
+/** A reply of several lines, one of them posing as a position in the code: nodemailer copies it into the stack as it is. */
+const refuse = (code: number, status: string) =>
+  `${code}-${status} ${REPLY}\r\n    at /apps/${ADDRESS}/Ximena.Quetzalc:1:1\r\n${code} ${status} ${REPLY}\r\n`;
+
 type Refusal = "greeting" | "sender" | "recipient" | "message" | "cut";
 let refusal: Refusal = "recipient";
 let sessions = 0;
@@ -44,7 +48,7 @@ function refusingSmtp(): Promise<net.Server> {
     const server = net.createServer((socket) => {
       sessions += 1;
       socket.on("error", () => undefined);
-      socket.write(refusal === "greeting" ? `554 5.7.1 ${REPLY}\r\n` : "220 test ESMTP\r\n");
+      socket.write(refusal === "greeting" ? refuse(554, "5.7.1") : "220 test ESMTP\r\n");
       let buffer = "";
       let inData = false;
       socket.on("data", (chunk) => {
@@ -57,11 +61,11 @@ function refusingSmtp(): Promise<net.Server> {
             if (line !== ".") continue;
             inData = false;
             if (refusal === "cut") socket.destroy();
-            else socket.write(`554-5.6.0 ${REPLY}\r\n554 5.6.0 ${REPLY}\r\n`);
+            else socket.write(refuse(554, "5.6.0"));
           } else if (command.startsWith("MAIL FROM") && refusal === "sender") {
-            socket.write(`553 5.1.8 ${REPLY}\r\n`);
+            socket.write(refuse(553, "5.1.8"));
           } else if (command.startsWith("RCPT TO") && refusal === "recipient") {
-            socket.write(`550 5.1.1 ${REPLY}\r\n`);
+            socket.write(refuse(550, "5.1.1"));
           } else if (command.startsWith("DATA")) {
             inData = true;
             socket.write("354 go ahead\r\n");
@@ -190,7 +194,7 @@ describe("a failed email.send in the database and in the log (D20, D27)", () => 
     refusal = "recipient";
     const id = await send();
     const row = await failedRow(id);
-    expect(row).toMatchObject({ state: "retry", waits: true });
+    expect(row).toMatchObject({ state: "retry", retry_count: 0, waits: true });
     expectNothingSensitive(JSON.stringify(row.output));
     expect(row.output).toMatchObject({ code: "smtp.error", requestId: id });
   });

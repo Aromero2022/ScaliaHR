@@ -2275,13 +2275,15 @@ attempt and returns what the handler throws:
   id;
 - a cause without the original text: the error's class, its code when it is one
   of nodemailer, Node, PostgreSQL or storage, the reply code and enhanced
-  status, the SMTP step, the fields a schema refused and up to five positions in
-  the code. The log's `job.failed` line has the same cause and no longer the
-  masked message, because the masks know no names or subjects.
+  status, the SMTP step, the system call, the database's table, constraint and
+  routine, the fields a schema refused and up to five positions in the code. The
+  log's `job.failed` line has the same code, cause and message (the worker's
+  own), and no longer the error's masked one: the masks know no names or
+  subjects, so for these jobs this replaces the D53 line above.
 
 `backup.tenant_export` and `storage.sweep` threw the raw error too and use the
 same function; `notification.deliver` and `account.reset_link` already threw
-codes. When a job is retried or fails for good does not change. The payload is
+codes or fixed texts. When a job is retried or fails for good does not change. The payload is
 not redacted: it carries the address by design, and the dead letter copy keeps
 it for 14 days, not the one day of the finished jobs above (nothing consumes
 that queue). Rows written before this change expire within those terms.
@@ -3094,7 +3096,8 @@ into it in Phase 23. Phase 9b, PR 2.
   error messages get the same masks. Until D53 the worker's copy of the list
   lacked email addresses and Bearer/Basic tokens; since D53 both apps call one
   list, `@scaliahr/email/log-masks`. The operator CLIs (`smoke.js`,
-  `export-tenant.js`) keep plain text.
+  `export-tenant.js`) keep plain text. Since 2026-12-30 a failed job's line
+  comes from `failedJob()`, without the error's text (D20).
 
 **Errors:**
 - `reportError(event, error, ctx)` goes through an `ErrorReporter`: the JSON

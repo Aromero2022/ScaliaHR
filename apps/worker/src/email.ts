@@ -33,7 +33,8 @@ export interface EmailDeps {
  * no email: the job completes as "dropped" instead of retrying. A
  * password_reset_request (D68, PR 6d-2) goes to deliverPasswordReset, which
  * builds the email itself and needs pg-boss's count of the job's failed
- * attempts (`retryCount`).
+ * attempts (`retryCount`). A transport that fails throws a JobError, smtp.error,
+ * without the server's reply.
  */
 export async function deliverEmail(data: unknown, deps: EmailDeps, retryCount = 0): Promise<"sent" | "dropped"> {
   const job = EmailJobSchema.parse(data);

@@ -60,9 +60,35 @@ describe("safeCause", () => {
   });
 
   it("says where the error was thrown, and takes no line of its message for a position", () => {
-    const cause = safeCause(rawError({}, "Ximena\n    at Quetzal (destinataria.test)\nend"));
+    const forged = "550-no\n    at /apps/ximena@destinataria.test/Quetzal:1:1\n    at x (/node_modules/Quetzal.js:1:1)";
+    const cause = safeCause(rawError({}, forged));
     expect(cause.at?.[0]).toMatch(/^apps\/worker\/__tests__\/job-error\.test\.ts:\d+$/);
     expectClean(JSON.stringify(cause));
+  });
+
+  it.each([
+    ["longer", (message: string) => `${message}: more`],
+    ["shorter", (message: string) => message.slice(0, 6)],
+    ["empty", () => ""],
+  ])("gives no position when the message is %s and not the one in the stack, where it cannot be told apart", (_, change) => {
+    const error = rawError({}, "550-no\n    at /apps/Quetzal:1:1\n550 no");
+    expect(error.stack).toContain("550-no"); // read before the change: the stack keeps the first message
+    error.message = change(error.message);
+    expect(safeCause(error)).toEqual({ name: "Error" });
+  });
+
+  it("keeps a reply code only in SMTP's range", () => {
+    expect(safeCause(rawError({ responseCode: 5512345678 }))).not.toHaveProperty("responseCode");
+  });
+
+  it("names the database's object of a PostgreSQL error, and the system call, never the detail", () => {
+    const object = { table: "stored_files", constraint: "stored_files_pkey", routine: "aclcheck_error" };
+    const cause = safeCause(rawError({ code: "23505", ...object, where: RAW, hint: RAW }));
+    expect(cause).toMatchObject(object);
+    expectClean(JSON.stringify(cause));
+    expect(safeCause(rawError({ code: "23505", table: RAW }))).not.toHaveProperty("table");
+    expect(safeCause(rawError({ code: "ENOSPC", syscall: "write", table: "x" }))).toEqual({ name: "Error", code: "ENOSPC", syscall: "write", at: expect.any(Array) });
+    expect(safeCause(rawError({ syscall: `open ${RAW}` }))).not.toHaveProperty("syscall");
   });
 
   it("names the fields a schema refused, without their values", () => {

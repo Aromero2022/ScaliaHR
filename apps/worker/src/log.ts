@@ -3,7 +3,8 @@
 // through the list of masks shared with the web app, @scaliahr/email/log-masks
 // (D53), so an SMTP rejection that quotes the recipient is logged without it.
 // log() writes its other fields as given: besides errorFields(), pass ids and
-// outcomes, not free text.
+// outcomes, not free text. A failed job's line is failedJob()'s (job-error.ts):
+// a code and a safe cause, without the error's message, masked or not.
 import { maskText } from "@scaliahr/email/log-masks";
 
 type Level = "info" | "warn" | "error";

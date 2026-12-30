@@ -189,6 +189,18 @@ describe("the storage.sweep handler (D75, PR 7a)", () => {
     ]);
   });
 
+  it("throws and logs a failed pass without the error's text (D20, D27)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const raw = Object.assign(new Error("Key (name)=(Ximena Quetzal) already exists"), { code: "23505", detail: "Ximena Quetzal" });
+    vi.mocked(sweepStorage).mockRejectedValueOnce(raw);
+    const { work } = await handlers();
+    const error = await work.get(QUEUES.storageSweep)!.handler([sweepJob]).catch((e: unknown) => e as Error);
+    expect(error).toMatchObject({ name: "JobError", code: "db.error", requestId: "sweep-1", cause: { code: "23505" } });
+    expect(error).not.toHaveProperty("detail");
+    expect(lines(err)).toEqual([expect.objectContaining({ event: "job.failed", jobId: "sweep-1", requestId: "sweep-1", code: "db.error" })]);
+    expect(`${String(err.mock.calls[0][0])} ${(error as Error).stack} ${JSON.stringify(error)}`).not.toMatch(/ximena|quetzal/i);
+  });
+
   it("logs and rethrows a failed pass, so pg-boss retries it", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(sweepStorage).mockRejectedValueOnce(Object.assign(new Error("storage: request_failed (503)"), { code: "request_failed" }));

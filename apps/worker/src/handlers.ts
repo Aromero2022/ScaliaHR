@@ -75,9 +75,9 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
   // One job per call (default batch size), so the export becomes the job's output. It carries the tenant's files (D75).
   const store = createObjectStore(config.storage);
   await boss.work(QUEUES.tenantExport, async ([job]) => {
-    const tenantId = TenantExportJob.safeParse(job.data).data?.tenantId;
+    let tenantId: string | undefined;
     try {
-      const { tenantId } = TenantExportJob.parse(job.data);
+      ({ tenantId } = TenantExportJob.parse(job.data));
       const result = await exportTenant(boss.getDb(), store, tenantId, config.backupDir);
       log("info", "job.completed", { queue: QUEUES.tenantExport, jobId: job.id, tenantId, rows: result.rows, files: result.files });
       return result;
