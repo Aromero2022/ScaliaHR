@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
-import { getModuleFlags } from "@/lib/tenant/get-module-flags";
-import { isModuleRouteBlocked } from "@/lib/tenant/module-guards";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import { can } from "@/lib/authz/can";
 import { redirect } from "next/navigation";
 import AccessDenied from "@/components/access-denied";
@@ -16,8 +15,7 @@ export default async function OrgChartPage() {
   const claims = await requireAuth();
   if (!claims.tenantId) redirect("/dashboard");
 
-  const flags = await getModuleFlags(claims.tenantId);
-  if (isModuleRouteBlocked("/org-chart", flags)) redirect("/dashboard");
+  if (!(await isModuleEnabled(claims.tenantId, "ec"))) redirect("/dashboard");
 
   const supabase = await createClient();
 

@@ -368,7 +368,7 @@ describe("the comparison is not vacuous", () => {
 });
 
 describe("rbp_module_active() reads the same flag per prefix as can() (PERMISSION_MODULE_MAP)", () => {
-  it("turning off one module's flag turns off only that prefix; other prefixes are always on", async () => {
+  it("turning off one module's flag turns off only that prefix; the platform's are always on and an unknown one is off (PR 3d)", async () => {
     const prefixes = Object.keys(PERMISSION_MODULE_MAP);
     await db.query("BEGIN");
     try {
@@ -381,7 +381,7 @@ describe("rbp_module_active() reads the same flag per prefix as can() (PERMISSIO
           [tenant.id, [...prefixes, "admin", "arco", "employee_profile"]],
         );
         expect(Object.fromEntries(rows.map((r) => [r.prefix, r.active]))).toEqual(
-          Object.fromEntries([...prefixes.map((p) => [p, p !== prefix]), ["admin", true], ["arco", true], ["employee_profile", true]]),
+          Object.fromEntries([...prefixes.map((p) => [p, p !== prefix]), ["admin", true], ["arco", true], ["employee_profile", false]]),
         );
       }
     } finally {

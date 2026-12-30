@@ -4,7 +4,7 @@ import pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
-import { publishedDefinition } from "./helpers/workflows";
+import { listObjectTypes, publishedDefinition } from "./helpers/workflows";
 
 /**
  * D59 (Phase 10, PR 6b): the Home's «Tomar acción» card against the local
@@ -210,6 +210,7 @@ describe("the Home's «Tomar acción» read (D59, PR 6b)", () => {
     const busy = await world.addMember(c.id, "employee");
     // D59 (PR 7): each route written while its definition is a draft, then published, as the app does (no published
     // definition without a step).
+    await listObjectTypes(db, Array.from({ length: INBOX_LIMIT + 1 }, (_, i) => `obj_cap_${i + 1}`));
     await db.query(
       `WITH defs AS (
          INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)

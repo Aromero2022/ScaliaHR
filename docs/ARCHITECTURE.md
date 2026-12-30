@@ -13446,6 +13446,52 @@ by a person, is written as that person (`ACCOUNT_UNLOCKED` as the platform
 is refused with `audit.platform_actor_only`). Tested in
 `login-lockout-migrations.test.ts`.
 
+**Amended (Phase 11 PR 3d, 2026-12-30).** One check says whether a module is
+on, and what has no module is off. Accepted by the user on 2026-12-29 (the
+14 recommendations) and 2026-12-30 (the closed lists).
+
+- **`module_enabled(tenant, module)`.** SQL, STABLE, SECURITY DEFINER, empty
+  `search_path`, owner postgres, EXECUTE only for `prisma_app` (D77). It reads
+  the tenant's twelve effective flags, whose source is still
+  `tenant_modules_effective`. With a session it answers for the session's own
+  tenant: another tenant, or a session without one (MFA pending), is false.
+  Without a session (the web server's own reads, the worker, migrations) it
+  answers for the tenant it receives, and the app passes the one of the
+  verified token, never one from the request. An unknown tenant, a NULL or a
+  module without a row is false; a name outside the enum is an error.
+  `rbp_module_active` and `tenant_module_flags` call it, with the same
+  signatures and grants; `rbp_context` does not change.
+- **Unknown answers «no».** The module of a permission key is written in one
+  place, `rbp_module_active`: `admin`, `admin_center` and `arco` are the
+  platform's, a prefix named as a module is that module's, and any other is
+  false (it was true before). `can.ts` has the same list (`PLATFORM_PREFIXES`)
+  and says no to the rest too. The module of a workflow object type is in
+  `workflow_object_types` (D66). `module-enabled.test.ts` fails if a key of
+  the catalog or of a role, or an object type in use, has no assignment, and
+  checks that an unknown one answers false.
+- **The app.** `lib/tenant/module-enabled.ts` (`isModuleEnabled`) replaces
+  `module-guards.ts`. The order in an action is limiter, zod (strict), AAL2,
+  module, `can()`. With the module off: the six pages (Empleados, the
+  employee's page, Organigrama, Desempeño, Habilidades and Aprendizaje) go to
+  the Inicio, `/lms/launch` stays a 404, and the eleven actions answer «Este
+  módulo no está activo en tu empresa».
+- **Inicio and the profile.** With Desempeño off they neither read nor show
+  the goals, the two scores (performance and potential) and the feedback.
+  Nothing is deleted: they are back with the module. Both scores go with
+  `pmgm`, because the two screens show them as the performance review.
+- **What does not ask for a module.** The Admin Center still shows the modules
+  that are off, in «Módulos activos» and in the role editor. Work in progress
+  stays as the 3c left it. The worker's jobs do not change: the Moodle sync
+  does not ask for `lms`, and the phase that connects it adds the check. ARCO
+  and the exports include the data of a module that is off.
+- **The list of pages, actions and routes.** `__tests__/static/module-guards.ts`
+  assigns each one to a module or to the platform, with its reason.
+  `module-guard-coverage.test.ts` fails if one is missing, if a module's file
+  does not ask, asks for another module, asks after `can()` or ignores the
+  answer; each of these has a negative control.
+- **Observation.** No function reads `workflow_object_type_modules` any more.
+  Removing it is a change of its own.
+
 ## D65 — The Picklist Center: the Tenant's Lists of Values by External Code (SuccessFactors Style)
 
 **Status:** accepted (2026-12-07). Proposed (2026-12-07) in Phase 11's PR 4,
@@ -16797,6 +16843,23 @@ for that reason. The page renews the session before the token expires
 (D67, «The keeper»). What D67 does not cover is in its «What it does not
 cover». The navigation hang above has nothing to do with the session. It
 stays until the update of Next.js (Phase 23).
+
+**Amended (D64, Phase 11 PR 3d, 2026-12-30).** A workflow of a type outside the
+closed list (`workflow_object_types`) answers «no» since PR 3d:
+`workflow_object_type_active` returns false, so its requests are neither
+started nor shown, and its notices wait. Before, a type without a module
+counted as active. The guard still lets a workflow stored before the list keep
+its type on its next version, but that workflow no longer starts requests
+until a migration lists the type with its module.
+
+- The migration of PR 3d stops, before it changes anything, if a definition or
+  a request of any tenant has a type outside the list. The error names each
+  type and in how many tenants it is, so its module is decided before the
+  migration is applied. The user chose this on 2026-12-30.
+- If DB Dev Sync fails for this reason after the merge, it is not run again:
+  the type is reported and the user decides its module.
+- The types that only the tests and the e2e use are listed while they run
+  (`helpers/workflows.ts`, `scripts/e2e-accounts.mjs`) and removed afterwards.
 
 ## D67 — A Server Action Does Not Renew the Session While Its Token Is Valid; the Page Renews It Before It Expires
 

@@ -5,6 +5,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import { userIdSchema } from "@/lib/authz/user-id";
 import { writeAuditLog } from "@/lib/audit/log";
 import { safeError } from "@/lib/errors/safe-error";
@@ -26,13 +27,13 @@ type ActionResult = { success: true } | { error: string };
 const SelfAssessmentSchema = z.object({
   skillId: z.guid(),
   level: z.coerce.number().int().min(1).max(5),
-});
+}).strict();
 
 const ManagerAssessmentSchema = z.object({
   userId: userIdSchema,
   skillId: z.guid(),
   level: z.coerce.number().int().min(1).max(5),
-});
+}).strict();
 
 const skillCategory = z.string().trim().min(1).max(128).regex(/^[^\u0000-\u001f\u007f]*$/);
 
@@ -47,7 +48,7 @@ const CreateSkillSchema = z.object({
   description: z.string().max(1000).optional(),
   // D65 (PR 4b): a code of the skill_category picklist; zod checks its shape, the database that it is an active value.
   category: skillCategory,
-});
+}).strict();
 
 const UpdateSkillSchema = z.object({
   skillId: z.guid(),
@@ -55,13 +56,13 @@ const UpdateSkillSchema = z.object({
   description: z.string().max(1000).optional(),
   category: skillCategory.optional(),
   isActive: z.boolean().optional(),
-});
+}).strict();
 
 const JobRoleSkillSchema = z.object({
   jobRoleId: z.guid(),
   skillId: z.guid(),
   requiredProficiencyLevel: z.coerce.number().int().min(1).max(5),
-});
+}).strict();
 
 /** The actor of the action, or the message to return (D45: a failed read is not "No autenticado"). */
 async function getAuthContext() {
@@ -90,6 +91,8 @@ export async function updateSelfAssessment(
   const { supabase, actorId, tenantId } = ctx;
   const { skillId, level } = parsed.data;
 
+  if (!(await isModuleEnabled(tenantId, "tih"))) return { error: messages.common.moduleInactive };
+
   const perm = await can(actorId, "tih.employee_skills", "edit");
   if (!perm.allowed) return { error: "Sin permiso para evaluar habilidades" };
 
@@ -115,8 +118,10 @@ export async function setManagerAssessment(
   const ctx = await getAuthContext();
   if (typeof ctx === "string") return { error: ctx };
 
-  const { supabase, actorId } = ctx;
+  const { supabase, actorId, tenantId } = ctx;
   const { userId, skillId, level } = parsed.data;
+
+  if (!(await isModuleEnabled(tenantId, "tih"))) return { error: messages.common.moduleInactive };
 
   const perm = await can(actorId, "tih.manager_assessment", "edit", userId);
   if (!perm.allowed) return { error: "Sin permiso para evaluar como manager" };
@@ -143,6 +148,8 @@ export async function createSkill(input: unknown): Promise<ActionResult> {
   if (typeof ctx === "string") return { error: ctx };
 
   const { supabase, actorId, tenantId } = ctx;
+
+  if (!(await isModuleEnabled(tenantId, "tih"))) return { error: messages.common.moduleInactive };
 
   const perm = await can(actorId, "tih.ontology", "edit");
   if (!perm.allowed) return { error: "Sin permiso para gestionar ontología" };
@@ -184,6 +191,8 @@ export async function updateSkill(input: unknown): Promise<ActionResult> {
   if (typeof ctx === "string") return { error: ctx };
 
   const { supabase, actorId, tenantId } = ctx;
+
+  if (!(await isModuleEnabled(tenantId, "tih"))) return { error: messages.common.moduleInactive };
 
   const perm = await can(actorId, "tih.ontology", "edit");
   if (!perm.allowed) return { error: "Sin permiso para gestionar ontología" };
@@ -252,6 +261,8 @@ export async function updateJobRoleSkill(
   if (typeof ctx === "string") return { error: ctx };
 
   const { supabase, actorId, tenantId } = ctx;
+
+  if (!(await isModuleEnabled(tenantId, "tih"))) return { error: messages.common.moduleInactive };
 
   const perm = await can(actorId, "tih.job_requirements", "edit");
   if (!perm.allowed)

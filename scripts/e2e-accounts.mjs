@@ -581,6 +581,20 @@ const E2E_OBJECT_TYPES = [
   E2E_APROBACION.objectType,
   ...E2E_VIDRIO.workflows.map((w) => w.objectType),
 ];
+/**
+ * D64 (PR 3d): a type outside workflow_object_types answers «no» and its requests stand still, so the types that exist
+ * for the e2e only are listed while it runs, under EC. Never the product's own three, which the migrations write.
+ */
+const E2E_OWN_OBJECT_TYPES = E2E_OBJECT_TYPES.filter((type) => type.startsWith("e2e_"));
+async function listOwnObjectTypes(db) {
+  await db.query(
+    "INSERT INTO public.workflow_object_types (object_type, module) SELECT t, 'ec' FROM unnest($1::text[]) AS t ON CONFLICT (object_type) DO NOTHING",
+    [E2E_OWN_OBJECT_TYPES],
+  );
+}
+
+/** D64 (PR 3d): what module-off.spec.ts gives the employee of Desempeño (the demo has none): a goal, a feedback and both scores. */
+export const E2E_MODULE_OFF = { goal: `${E2E_MARK} Meta con módulo`, feedback: `${E2E_MARK} Retroalimentación con módulo`, performance: 4.25, potential: 3.75 };
 
 /**
  * D59 (PR 4): the notice the unsubscribe e2e follows. The setup writes it to
@@ -840,6 +854,29 @@ async function cleanupObjectConfig(db) {
   return { configVersions: removed };
 }
 
+/** D64 (PR 3d): module-off.spec.ts forces EC off, which the guard never lets happen, so it is put back the same way: past it. */
+async function restoreEcFlag(db) {
+  await db.query("BEGIN");
+  try {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query("UPDATE public.tenants SET is_ec_active = true WHERE id = $1 AND NOT is_ec_active", [DEMO_TENANT]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
+
+/** D64 (PR 3d): E2E_MODULE_OFF's goal, feedback and scores; seed.sql gives the employee no score. */
+async function cleanupModuleOff(db) {
+  await db.query("DELETE FROM public.performance_goals WHERE tenant_id = $1 AND title = $2", [DEMO_TENANT, E2E_MODULE_OFF.goal]);
+  await db.query("DELETE FROM public.continuous_feedbacks WHERE tenant_id = $1 AND content = $2", [DEMO_TENANT, E2E_MODULE_OFF.feedback]);
+  await db.query(
+    "UPDATE public.users SET performance_score = NULL, potential_score = NULL WHERE tenant_id = $1 AND id = $2 AND performance_score = $3 AND potential_score = $4",
+    [DEMO_TENANT, E2E_ACCOUNTS.empleada.userId, E2E_MODULE_OFF.performance, E2E_MODULE_OFF.potential],
+  );
+}
+
 /**
  * D64 (PR 3b): «Módulos activos» e2e turns a licensed module off and on again.
  * Every module seed.sql licenses for the demo tenant is on, so a run that
@@ -851,6 +888,8 @@ async function cleanupObjectConfig(db) {
  * here, before the rest.
  */
 async function cleanupModules(db) {
+  await restoreEcFlag(db);
+  await cleanupModuleOff(db);
   await db.query("UPDATE public.tenant_modules SET licensed = false WHERE tenant_id = $1 AND module = 'lms' AND licensed", [DEMO_TENANT]);
   const { rowCount } = await db.query(
     "UPDATE public.tenant_modules SET enabled = true WHERE tenant_id = $1 AND licensed AND NOT enabled",
@@ -989,6 +1028,7 @@ async function cleanupInbox(db) {
     );
     await db.query("DELETE FROM public.workflow_steps WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
     await db.query("DELETE FROM public.workflow_definitions WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.workflow_object_types WHERE object_type = ANY($1::text[])", [E2E_OWN_OBJECT_TYPES]);
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
@@ -1522,6 +1562,7 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     console.log(`e2e theme ready: a role with admin.manage_theme alone, ${brandFiles} brand files and a draft of Clean that names them`);
     const { rows: [initiator] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_ACCOUNTS.empleada.userId]);
     if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
+    await listOwnObjectTypes(db);
     const inbox = await seedInbox(db, initiator.auth_uid);
     console.log(`e2e inbox ready: ${Object.keys(inbox).length} requests`);
     const home = await seedApprovals(db, initiator.auth_uid, E2E_HOME, "Home's");
@@ -1548,7 +1589,7 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe, pending, arrastre, vidrio }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe, pending, arrastre, vidrio, moduleOff: E2E_MODULE_OFF }), { mode: 0o600 });
     // The link's token is a secret of the run from the start: the scan looks for it.
     writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), `${unsubscribe.token}\n`, { mode: 0o600 });
   } finally {

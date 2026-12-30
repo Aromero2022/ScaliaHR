@@ -56,7 +56,7 @@ beforeAll(async () => {
     [a.id, a.adminRoleId],
   );
   // A workflow stored before the list, with a type outside it.
-  await publishedDefinition(db, { tenantId: a.id, code: "legado", objectType: "obj_legado", steps: [{ type: "person", user: a.manager.userId }] });
+  await publishedDefinition(db, { tenantId: a.id, code: "legado", objectType: "obj_legado", unlisted: true, steps: [{ type: "person", user: a.manager.userId }] });
 }, 60_000);
 
 afterAll(async () => {

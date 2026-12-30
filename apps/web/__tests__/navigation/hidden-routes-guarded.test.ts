@@ -91,7 +91,8 @@ describe("routes the menu hides stay blocked on the server (D41)", () => {
     it(`${item.href}: with ${item.moduleFlag} off the menu hides it and the server refuses it`, async () => {
       state.flags = { ...ALL_FLAGS, [item.moduleFlag!]: false };
       expect(hidden(item.href)).toBe(true);
-      expect(await open(item.href)).toMatch(/^blocked/);
+      // D64 (PR 3d): to the Inicio, every one of them.
+      expect(await open(item.href)).toBe("blocked: REDIRECT /dashboard");
     });
   }
 

@@ -22,6 +22,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: async () => ({ userId: "auth-1", tenantId: "t1", aal: "aal2" }) }));
 vi.mock("@/lib/authz/can", () => ({ can: async () => ({ allowed: true }) }));
+// D64 (PR 3d): the module is on; module-actions-guard.test.ts turns it off.
+vi.mock("@/lib/tenant/module-enabled", () => ({ isModuleEnabled: async () => true }));
 // D73: nothing in force, every field seen and editable (the database's own reading is tested in ec-field-carry.test.ts).
 vi.mock("@/lib/ec/fields-in-force", async () => {
   const { ecFields } = await import("@/lib/ec/effective-record");

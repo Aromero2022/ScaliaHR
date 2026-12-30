@@ -26,6 +26,8 @@ vi.mock("@/lib/auth/current-user", () => ({
   currentUserOrError: vi.fn(async () => ({ user: { id: "e0000000-0000-0000-0000-000000000004", tenant_id: "a0000000-0000-0000-0000-000000000001" }, error: null })),
 }));
 vi.mock("@/lib/authz/can", () => ({ can: vi.fn(async () => ({ allowed: true })) }));
+// D64 (PR 3d): the module is on; module-actions-guard.test.ts turns it off.
+vi.mock("@/lib/tenant/module-enabled", () => ({ isModuleEnabled: async () => true }));
 vi.mock("@/lib/audit/log", () => ({ writeAuditLog: vi.fn(async () => null) }));
 vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({ getTenantTimeZone: vi.fn(async () => ({ timeZone: "America/Mexico_City" })) }));
 vi.mock("@/lib/errors/safe-error", () => ({ safeError: (...a: [string, unknown, string?]) => safeError(...a) }));

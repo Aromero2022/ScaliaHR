@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getModuleFlags } from "@/lib/tenant/get-module-flags";
-import { isModuleRouteBlocked } from "@/lib/tenant/module-guards";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import * as moodle from "@/lib/lms/moodle-client";
 import { limitApi } from "@/lib/rate-limit";
 import { safeError } from "@/lib/errors/safe-error";
@@ -25,8 +24,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "No tenant asignado" }, { status: 403 });
   }
 
-  const flags = await getModuleFlags(tenantId);
-  if (isModuleRouteBlocked("/lms/launch", flags)) {
+  if (!(await isModuleEnabled(tenantId, "lms"))) {
     return new NextResponse(null, { status: 404 });
   }
 

@@ -19,6 +19,7 @@ export const CreateGoalSchema = z
     period_start: isoDate("La fecha de inicio es obligatoria"),
     period_end: isoDate("La fecha de fin es obligatoria"),
   })
+  .strict()
   .refine((goal) => goal.period_end >= goal.period_start, {
     message: "La fecha de fin no puede ser anterior a la de inicio",
     path: ["period_end"],
@@ -32,7 +33,7 @@ export const SendFeedbackSchema = z.object({
     blankToUndefined,
     z.enum(["GENERAL", "RECOGNITION", "COACHING", "DEVELOPMENT"], "Categoría inválida").default("GENERAL"),
   ),
-});
+}).strict();
 
 /** The fields of a form as a plain object; anything that is not FormData passes through for zod to reject. */
 export function formFields(input: unknown): unknown {

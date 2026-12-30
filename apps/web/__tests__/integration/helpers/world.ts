@@ -5,6 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { generateSync } from "otplib";
 import type { IntegrationEnv } from "./env";
 import { userIdSchema, type UserId } from "@/lib/authz/user-id";
+import { unlistTestObjectTypes } from "./workflows";
 
 export interface TestUser {
   authId: string;
@@ -362,6 +363,7 @@ export class TestWorld {
 
   async cleanup(): Promise<void> {
     await this.cleanupForeignRows();
+    await unlistTestObjectTypes(this.db);
     if (this.tenantIds.length > 0) {
       const { rows } = await this.db.query<{ table_name: string }>(`
         SELECT c.relname::text AS table_name

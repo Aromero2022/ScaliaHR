@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
+import { isModuleEnabled } from "@/lib/tenant/module-enabled";
 import { safeError } from "@/lib/errors/safe-error";
 import { limitWrite } from "@/lib/rate-limit";
 import { currentUserOrError } from "@/lib/auth/current-user";
@@ -69,6 +70,8 @@ export async function createGoal(formData: FormData): Promise<ActionError | Goal
   if (userError) return { error: userError };
   if (!bizUser) return { error: "Usuario no encontrado" };
 
+  if (!(await isModuleEnabled(claims.tenantId, "pmgm"))) return { error: messages.common.moduleInactive };
+
   const { allowed } = await can(bizUser.id, "pmgm.view_own_goals", "edit");
   if (!allowed) return { error: "Sin permiso para crear objetivos" };
 
@@ -109,6 +112,8 @@ export async function sendFeedback(formData: FormData): Promise<ActionError | Fe
   const { user: bizUser, error: userError } = await currentUserOrError();
   if (userError) return { error: userError };
   if (!bizUser) return { error: "Usuario no encontrado" };
+
+  if (!(await isModuleEnabled(claims.tenantId, "pmgm"))) return { error: messages.common.moduleInactive };
 
   const { allowed } = await can(bizUser.id, "pmgm.give_feedback", "edit");
   if (!allowed) return { error: "Sin permiso para enviar feedback" };
