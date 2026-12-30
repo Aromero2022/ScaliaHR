@@ -153,7 +153,8 @@ COMMENT ON TABLE public.workflow_object_type_modules IS
   'D64 (PR 3c): the types of a module that can be turned off. Since PR 3d no function reads it: a type''s module is the one in workflow_object_types.';
 
 -- Every type has a module now, so both lists ask once for each type and not once
--- for each request of the person's history. Nothing else of their bodies changes.
+-- for each request of the person's history: in an ARRAY, which runs once, as an
+-- IN would be a join that can ask again for each row. Nothing else of their bodies changes.
 CREATE OR REPLACE FUNCTION public.workflow_my_request_ids(p_include_cc boolean)
  RETURNS SETOF uuid
  LANGUAGE sql
@@ -163,18 +164,18 @@ AS $function$
   SELECT r.id FROM public.workflow_requests r
   WHERE r.tenant_id = (SELECT public.requesting_tenant_id())
     AND r.initiator_user_id = (SELECT public.current_app_user_id())
-    AND r.object_type IN (
+    AND r.object_type = ANY (ARRAY(
       SELECT t.object_type FROM public.workflow_object_types t
-      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type))
+      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type)))
   UNION
   SELECT a.request_id FROM public.workflow_request_assignees a
   JOIN public.workflow_requests r ON r.tenant_id = a.tenant_id AND r.id = a.request_id
   WHERE a.tenant_id = (SELECT public.requesting_tenant_id())
     AND a.user_id = (SELECT public.current_app_user_id())
     AND (p_include_cc OR a.kind <> 'cc')
-    AND r.object_type IN (
+    AND r.object_type = ANY (ARRAY(
       SELECT t.object_type FROM public.workflow_object_types t
-      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type));
+      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type)));
 $function$;
 
 CREATE OR REPLACE FUNCTION public.workflow_stalled_requests()
@@ -213,9 +214,9 @@ AS $function$
          OR (SELECT public.rbp_has_permission('admin.manage_workflows', 'edit')))
     AND r.status = 'pending'
     AND (SELECT public.current_app_user_id()) NOT IN (r.subject_user_id, r.initiator_user_id)
-    AND r.object_type IN (
+    AND r.object_type = ANY (ARRAY(
       SELECT t.object_type FROM public.workflow_object_types t
-      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type))
+      WHERE public.workflow_object_type_active((SELECT public.requesting_tenant_id()), t.object_type)))
     AND NOT EXISTS (
       SELECT 1 FROM public.workflow_request_assignees a
       WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.step_position = r.current_step_position

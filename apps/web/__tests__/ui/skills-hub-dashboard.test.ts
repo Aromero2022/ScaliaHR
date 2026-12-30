@@ -115,6 +115,16 @@ describe("the Skills Hub keeps what was saved (D59, PR 7)", () => {
     expect(buttonByText(t.assess)).toBeUndefined();
   });
 
+  it("an error on the manager's level is said aloud too", async () => {
+    setManagerAssessment.mockResolvedValue({ error: "Este módulo no está activo en tu empresa" });
+    await show({ isManager: true, teamMembers: [member(null)] });
+    await click(buttonByText(t.tabs.team));
+    await click([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Gabriela Morales")));
+    await click(buttonByText(t.assess));
+    await click(buttonByText("4"));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Este módulo no está activo en tu empresa");
+  });
+
   it("the manager's level on a report's skill shows at once; a new payload says again what it is", async () => {
     setManagerAssessment.mockResolvedValue({ success: true });
     await show({ isManager: true, teamMembers: [member(null)] });

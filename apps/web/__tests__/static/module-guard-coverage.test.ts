@@ -86,6 +86,10 @@ describe("negative controls: each of these is reported", () => {
     ["with a second condition", action('  if (!(await isModuleEnabled(claims.tenantId, "tih")) && strict) return 1;\n'), "a: no check of the module that ends the request"],
     ["a tenant from the request", action(GUARD.replace("claims.tenantId", "input.tenantId")), "a: no check of the module that ends the request"],
     ["a tenant from the request under the usual name", action("  const tenantId = input.tenantId;\n" + GUARD.replace("claims.", "")), "a: tenantId is not the verified token's"],
+    ["a tenant of the request when the token has none", action("  const tenantId = claims.tenantId ?? input.tenantId;\n" + GUARD.replace("claims.", "")), "a: tenantId is not the verified token's"],
+    ["a tenant changed after the token's", action("  let tenantId = claims.tenantId;\n  tenantId = input.tenantId;\n" + GUARD.replace("claims.", "")), "a: tenantId is not the verified token's"],
+    ["a write with Prisma before it", action("  await prisma.skill.create(x);\n" + GUARD), "a: reads or writes data before the module"],
+    ["a write of users before it", action('  await supabase.from("users").update(x);\n' + GUARD), "a: reads or writes data before the module"],
     ["a write before it", action('  await supabase.from("skill_ontology").insert(x);\n' + GUARD), "a: reads or writes data before the module"],
     ["a function of the database before it", action('  const { data } = await supabase.rpc("save", x);\n' + GUARD), "a: reads or writes data before the module"],
     ["a permission asked through an object", action("  await authz.can(1);\n" + GUARD), "a: asks for the permission before the module"],
@@ -101,6 +105,7 @@ describe("negative controls: each of these is reported", () => {
     ["wrapped", "export const POST = withAuth(async () => write());"],
     ["by its name", "export const POST = handler;"],
     ["from another file", 'export { POST } from "./handler";'],
+    ["taken out of an object", "export const { POST } = handlers;"],
   ])("a second method of a route, %s", (_what, code) => {
     const get = `export async function GET() {\n${GUARD}}\n`;
     expect(problems(IMPORT + get + code, "x/route.ts")).toEqual(["POST: exported in a form this cannot read"]);

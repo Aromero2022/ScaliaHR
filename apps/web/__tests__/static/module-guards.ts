@@ -152,7 +152,11 @@ function entries(file: ts.SourceFile, rel: string): { found: Entry[]; unreadable
     } else if (ts.isVariableStatement(statement)) {
       for (const d of statement.declarationList.declarations) {
         const init = d.initializer;
-        const name = d.name.getText(file);
+        if (!ts.isIdentifier(d.name)) {
+          unreadable.push(...d.name.elements.flatMap((e) => (ts.isBindingElement(e) && reachable(e.name.getText(file)) ? [e.name.getText(file)] : [])));
+          continue;
+        }
+        const name = d.name.text;
         if (!reachable(name)) continue;
         if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) found.push({ name, body: init.body });
         else unreadable.push(name);
@@ -187,23 +191,33 @@ const some = (node: ts.Node, test: (n: ts.Node) => boolean): boolean => test(nod
 const callsPermission = (node: ts.Node) =>
   some(node, (n) => ts.isCallExpression(n) && PERMISSION_CALLS.has(ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : n.expression.getText()));
 
-/** A query of the module's data: .from() or .rpc() of anything but the actor's own row in users. */
-const readsData = (node: ts.Node) =>
+/**
+ * Data read or written: Prisma, or .from() or .rpc() of anything but a read of users (the actor's own row). A helper
+ * that does it under another name is not seen here; module-actions-guard.test.ts runs the eleven actions and checks the order.
+ */
+const touchesData = (node: ts.Node) =>
   some(node, (n) => {
+    if (ts.isIdentifier(n) && /^prisma/i.test(n.text)) return true;
     if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || !["from", "rpc"].includes(n.expression.name.text)) return false;
     const [table] = n.arguments;
-    return !(n.expression.name.text === "from" && table && ts.isStringLiteral(table) && table.text === "users");
+    const next = n.parent;
+    const readsUsers =
+      n.expression.name.text === "from" && table && ts.isStringLiteral(table) && table.text === "users" && ts.isPropertyAccessExpression(next) && next.name.text === "select";
+    return !readsUsers;
   });
+
+const TOKEN_TENANT = new Set(["claims.tenantId", "ctx.tenantId", 'typeof claims.tenant_id === "string" ? claims.tenant_id : null']);
 
 /** A bare `tenantId` is the token's only if the function takes it from the claims, or from the context made of them. */
 const fromClaims = (statements: ts.Statement[], file: ts.SourceFile) =>
   statements.some(
     (s) =>
       ts.isVariableStatement(s) &&
+      (s.declarationList.flags & ts.NodeFlags.Const) !== 0 &&
       s.declarationList.declarations.some(({ name, initializer }) => {
         const from = initializer?.getText(file) ?? "";
         if (ts.isObjectBindingPattern(name)) return ["claims", "ctx"].includes(from) && name.elements.some((e) => !e.propertyName && e.name.getText(file) === "tenantId");
-        return name.getText(file) === "tenantId" && /^(typeof )?(claims|ctx)\b/.test(from);
+        return name.getText(file) === "tenantId" && TOKEN_TENANT.has(from);
       }),
   );
 
@@ -223,7 +237,7 @@ export function guardProblems(source: string, rel: string, module: TenantModule)
     const asked = guardOf(statements[at], file);
     if (asked !== module) return [`${name}: asks for ${asked}, its module is ${module}`];
     if (statements.slice(0, at).some(callsPermission)) return [`${name}: asks for the permission before the module`];
-    if (statements.slice(0, at).some(readsData)) return [`${name}: reads or writes data before the module`];
+    if (statements.slice(0, at).some(touchesData)) return [`${name}: reads or writes data before the module`];
     const tenant = ((statements[at] as ts.IfStatement).expression as ts.PrefixUnaryExpression).getText(file);
     if (/isModuleEnabled\(tenantId\b/.test(tenant) && !fromClaims(statements.slice(0, at), file)) return [`${name}: tenantId is not the verified token's`];
     return [];
