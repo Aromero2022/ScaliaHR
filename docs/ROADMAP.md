@@ -52,6 +52,7 @@
 | 20 | Retención y Bloqueo (DRTM) + autoservicio ARCO | Data Retention & Transparency Module, incluido el autoservicio ARCO. |
 | 21 | Time Tracking | Registro de tiempo, aprobaciones, integración con nómina por adaptador (local/prueba). Consume la API de la Fase 13. Desde D66 (decisión del usuario del 2026-12-09, pregunta 9): las ausencias (LOA) y el regreso de una ausencia entran aquí como valores nuevos de la picklist del sistema «Event» (`ec_event`), con sus motivos del evento. |
 | 22 | RCM | Recruiting Management: requisiciones, candidatos, pipeline y ofertas. Al contratar un candidato, inicia el Onboarding de la Fase 14. |
+| ➕ 22a | LMS (Moodle por tenant) | ⏳ Agregada el 2026-12-30 (decisión del usuario, D81), sin renumerar. Último módulo en construirse: un Moodle independiente por tenant, con alta automática, SSO, asignaciones, currícula, vencimientos, historial, clases, certificados y constancias, y el cierre de las conexiones con los módulos anteriores (LMS-13). Va después de la 22 y antes de la 22b, que lee datos de todos los módulos. |
 | 22b | Reportes y People Analytics | Report Center (catálogo por tenant, carpetas y compartir por RBP), constructor de reportes de tabla y de varios dominios sin SQL libre, dashboards y tiles configurables en Admin Center, reportes estándar (headcount, altas y bajas, rotación, ausentismo, desempeño vs. potencial, avance de metas y embudo de RCM), reportes programados que distribuye el worker (correo por adaptador) y exportación CSV/XLSX/PDF desde el worker, con límite de filas y rate limiting. Seguridad heredada de RLS y de las poblaciones de RBP (D47); datos sensibles enmascarados sin "Ver dato sensible" y cada exportación en la bitácora. Consume las vistas de reporte versionadas de las fases 14–22 (D55). Entra en el requisito de entrada de la Fase 23, igual que 9a–22. |
 | 23 | Lanzamiento a producción | Única fase con servicios de pago: dominio y Cloudflare, Supabase staging/producción en Pro, Railway, Resend, CI/CD y preview por PR, Sentry, uptime, réplicas, k6 en staging, respaldos diarios y proveedores reales detrás de los adaptadores. Requisito de entrada: fases 9a–22 completas y probadas en local. PITR y export por tenant solo con el primer cliente facturable. |
 
@@ -60,6 +61,12 @@
 > ➕ (2026-12-21) Las fases 14 a 22 guardan su contenido configurable (job profiles, plantillas, cursos, ofertas, correos) con campos multi-idioma (D76) y emiten sus eventos por el outbox de la Fase 10 (D59); la 13b solo conecta ese outbox con ScaliaNexo.
 >
 > **Orden de ejecución (aprobado por el usuario el 2026-12-21; no renumera fases):** 11 → 14a → 14b → 15 → 16 → 17 → 18a/18b → 19 → 20 → 21 → 22 → 22b → 12 → 13 → 13b → 23. Motivo: la 12, la 13 y la 13b no bloquean a los módulos. La API pública se publica una sola vez, con todos los módulos, y la 13b solo conecta con ScaliaNexo el outbox que ya existe (D59, D76); hasta entonces, la 20 y la 21 usan su adaptador local.
+>
+> ➕ **Orden de ejecución actualizado (decisión del usuario del 2026-12-30; no renumera fases):** 11 → 14a → 14b → 15 → 16 → 17 → 18a → 18b → 19 → 20 → 21 → 22 → 22a → 22b → 12 → 13 → 13b → 23. Solo suma la 22a (LMS) entre la 22 y la 22b. Ninguna fase anterior a la 22a necesita LMS para cerrar: lo que depende de LMS queda oculto con `module_enabled(tenant, 'lms')` y se conecta en la 22a (LMS-13, D81).
+>
+> ➕ **Alcance frente a SuccessFactors (2026-12-30):** cada fase tiene su sección con el alcance por clave, y la tabla «Cobertura frente a SuccessFactors», antes de la Tabla de cumplimiento, reúne todas las claves. La decisión del usuario es el título en negritas de cada clave; lo que el pedido del 2026-12-30 dice de PLT-01, EC-14, PM-14, CDP-06, RC-10, LMS-13 e INT-01 (su texto está en el PR 199); los PRs de la 14a y la 22a; y el apartado «Decision» de D79, D80 y D81. Todo lo demás, también el detalle que sigue al título de una clave, es propuesta y se confirma al abrir cada fase.
+>
+> ➕ **Reglas comunes de esas secciones:** ninguna política de lectura de datos personales se limita a revisar el `tenant_id`; sigue la población y las llaves de RBP (D47), o la tabla no tiene GRANT para `authenticated`. Toda entrada pasa por zod, el rate limiter y `safeError()` con request id, y `service_role` nunca llega al cliente.
 >
 > **Requisito de entrada de la Fase 23 (D55):** desde D55 es 9a–22b. La fila de la Fase 23, su sección y el Principio 8 dicen 9a–22, y se leen como 9a–22b.
 
@@ -587,6 +594,14 @@ Desglose decidido por el usuario el 2026-12-04:
 - **PR 10 — Import Employee Data.**
   - Al escribir números de empleado mantiene la regla de «Solo con su número de empleado» (D68, PR 6c): el 6c la revisa solo al cambiar la política, así que una cuenta activa que quede sin número en un tenant con «solo número» no puede entrar por el formulario hasta tener uno.
 - **PR 11 — Dato sensible y auditoría:** el permiso «Ver dato sensible» (la sección «Datos sensibles» de abajo) y el reporte de auditoría.
+- ➕ **PR 11b — Proxy (PLT-01):** actuar en nombre de otra persona, con permiso, vigencia y bitácora de ambas personas; sin aprobar lo propio ni ver datos sensibles que la persona actora no puede ver. Agregado el 2026-12-30 (decisión del usuario): entra después del PR 11 y antes del PR 12, sin cambiar ninguno. Hoy no existe: solo hay la delegación de un paso de workflow (`apps/web/src/lib/workflows/engine.ts`) y la reasignación de pasos.
+  - **Alcance:** PLT-01. Una persona con un permiso de proxy actúa como otra dentro del alcance que dice la concesión, que es una lista cerrada: no existe la concesión total. Cada acción queda con las dos personas, la actora y la representada. Lo sensible sale solo si lo ve la persona actora con su propio permiso.
+  - **Modelo de datos propuesto:** tablas nuevas `proxy_grants` (quién representa a quién, alcance, inicio y fin de la vigencia, revocación) y `proxy_action_log` (solo inserción: persona actora, persona representada y acción). Tabla que cambia: `audit_logs`, con una columna para la persona actora (expand/contract, D22). Todas con `tenant_id`, ENABLE + FORCE RLS, sin DELETE para `authenticated` (D46) y GRANT explícito (D77).
+  - **Admin Center y permisos de RBP:** concesión desde Admin Center, con la llave nueva `admin.manage_proxy_grants` (edit, admin, AAL2). Usar el proxy pide la llave nueva `proxy.act` (edit, user, AAL2). El proxy no amplía las llaves de la persona representada ni la población de RBP de la actora (D47). Nadie se concede un proxy a sí mismo, y quien lo concede no puede ser la actora. No se representa a cuentas con llaves de administración. Por proxy nunca se cambian RBP, otros proxies, MFA ni contraseñas, ni se usan ARCO, importaciones, exportaciones, firmas, respuestas de 360 o notas privadas. La identidad efectiva se resuelve en el servidor en cada petición, sin un token de la representada ni un dato del cliente, y las reglas de dos personas cuentan a la actora y a la representada. Por decidir con el usuario al abrir el PR: si la representada tiene que aceptar, y la vigencia máxima.
+  - **Dependencias:** D46 (sin DELETE duro), D47 (poblaciones de RBP, que no se abren), D59 (el proxy no da un paso de workflow que la persona no tenga) y D63 (RBP con AAL2). Depende del PR 11, que trae «Ver dato sensible». No cambia ninguna fase anterior y no se conecta con LMS.
+  - **PRs:** un solo PR (11b): tablas y función de vigencia; pantalla de concesión; acciones con proxy en el motor de workflow; bitácora doble.
+  - **Criterio de cierre:** con dos tenants en la base local: la persona actora ve y hace solo lo que la representada puede hacer; con la vigencia vencida o revocada, la siguiente petición falla; la actora no aprueba por proxy una solicitud propia ni de la que sea sujeto; un campo sensible que la actora no puede ver no sale, aunque la representada sí; cada acción tiene dos personas en la bitácora; las pruebas corren con AAL2 y sin AAL2.
+  - **Nota:** Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
 - **PR 12 — Pruebas y cierre.**
   - Observaciones acumuladas para este PR (decisión del usuario del 2026-12-14):
     - el loop se detiene si `main` queda en rojo después de un merge: anotarlo en CLAUDE.md y en el RUNBOOK;
@@ -1106,6 +1121,59 @@ Equivalente a Instance Sync: mueve configuración, nunca datos de empleados.
 - Desde D57 (decisión del usuario del 2026-12-14): el acceso por tenant a otras apps Scalia (la primera, Nexo), que sale de la Fase 11, va aquí por OIDC, con la licencia de la Fase 12.
 - Desde D66 (decisión del usuario del 2026-12-09, pregunta 13; fase propuesta, por confirmar): objetos y campos personalizados del cliente sobre el marco de la Fase 11 (Principio 4). La API versionada y las integraciones son los primeros consumidores externos que necesitan una forma estable para los campos del cliente, y llegan antes de la captura de datos de la Fase 14. Diseño de partida: una extensión tipada por objeto, validada contra el registro por zod y un trigger; se decide en esta fase.
 
+### ➕ Alcance frente a SuccessFactors (2026-12-30) — Fase 13, Integration Center
+
+Lo que ya está arriba (la API REST, las llaves, OAuth2, los webhooks y la identidad para Nexo) sigue como está arriba. Esta fase va después de la 22b en el orden de ejecución; hasta entonces, la 20 y la 21 usan su adaptador local (nota de orden de ejecución).
+
+#### Alcance
+
+- **INT-01 — Integration Center: el administrador arma integraciones sin código, con origen, campos, filtros, formato, destino y horario.** Hoy no existe: no hay API pública ni webhooks; las rutas `/api/*` son internas, y la salida de datos hoy es Moodle, correo y Storage.
+  - Solo campos que permiten RBP y «Ver dato sensible». Un campo sin permiso no aparece al armar la integración ni sale en el archivo o en el envío.
+  - Destinos externos en una lista autorizada por tenant. Se bloquean las direcciones internas (SSRF), al guardar el destino y otra vez en cada envío, también después de una redirección o de un cambio de DNS. Solo HTTPS, y la conexión va a la IP ya validada. La excepción para los destinos simulados sale de una variable del servidor, nunca de la configuración del tenant, y en producción se rechaza.
+  - Credenciales cifradas, solo en servidor y nunca visibles después de guardarlas.
+  - Prueba en seco, versiones, reintentos, límites y bitácora.
+  - Sin SQL ni scripts libres. Destinos simulados en local.
+  - Integration Center corre en el worker, nunca con BYPASSRLS. El worker sigue con `worker_app`, sin BYPASSRLS (Fase 22b). Cada ejecución revisa de nuevo los permisos de la persona responsable de la integración; sin ellos, no corre. Las filas se limitan a la población de RBP de esa persona, que debe seguir activa. Quien cambia la definición o el destino pasa a ser responsable, y cambiar el destino obliga a capturar de nuevo la credencial. Cómo toma el worker esa identidad es la pregunta que D55 dejó abierta para la 22b.
+
+#### Modelo de datos propuesto
+
+Tablas nuevas:
+- `integrations` (INT-01): definición con origen, campos, filtros, formato, destino y horario.
+- `integration_versions` (INT-01): versiones publicadas de cada definición, para volver a una anterior.
+- `integration_destinations` (INT-01): lista autorizada de destinos externos por tenant, con su dirección validada.
+- `integration_secrets` (INT-01): credenciales cifradas. `authenticated` no tiene acceso.
+- `integration_runs` (INT-01): cada ejecución, con sus reintentos, sus límites y su estado. La bitácora usa `audit_logs`, sin valores.
+
+Tablas que cambian: ninguna. El origen lee vistas de reporte (D55) y los eventos salen del `notification_outbox` (Fase 10).
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ninguna política DELETE para `authenticated` (soft delete) y GRANT explícito (D77). `integration_secrets` no tiene GRANT para `authenticated`.
+
+#### Admin Center y permisos de RBP
+
+- Admin Center, herramienta nueva «Integraciones» en el hub (D62): definiciones, destinos, credenciales, prueba en seco, versiones y ejecuciones.
+- Existentes que aplican: las llaves de cada campo (por ejemplo `ec.view_compensation`) y «Ver dato sensible» (Fase 11, PR 11), que la integración respeta igual que la pantalla.
+- Nuevas: `admin.manage_integrations` (edit, admin; con AAL2), `admin.run_integrations` (edit, admin) y `admin.view_integration_runs` (view, admin).
+- Sin bandera de módulo propia. Propuesta, por confirmar al abrir la fase: se licencia con `admin` y no con un módulo.
+
+#### Dependencias
+
+- Depende de la Fase 22b (las vistas de reporte, D55), de la Fase 10 (`notification_outbox`), de la Fase 11 (Admin Center y «Ver dato sensible») y de la Fase 9a (worker).
+- LMS: no se conecta con LMS. La fase cierra sin LMS.
+- La fila de la Fase 21 y la lista de dependencias de la Fase 14 mencionan la API de esta fase, aunque van antes en el orden de ejecución. Esta fase no las cierra; se decide al abrir la 14b y la 21 (pregunta para el usuario).
+
+#### PRs
+
+1. (propuesta) Destinos, bloqueo de direcciones internas y credenciales cifradas, sin ejecución.
+2. (propuesta) Definiciones, versiones y campos permitidos por RBP, con armado sin código.
+3. (propuesta) Prueba en seco y ejecución en el worker, con reintentos, límites y bitácora.
+4. (propuesta) Destinos simulados en local y pantalla de Admin Center.
+
+#### Criterio de cierre
+
+Con dos tenants en la base local: una integración del tenant A no se ve ni se corre en el B; un campo sin permiso no sale; un destino interno (loopback, red privada o de metadatos) se rechaza; ninguna respuesta ni bitácora muestra una credencial; la prueba en seco no escribe ni llama al destino; una versión anterior se conserva y se restaura; los reintentos y los límites se prueban contra un destino simulado; la bitácora no lleva valores; el worker corre sin BYPASSRLS. Pruebas e2e y axe en el armado de la integración.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
 ---
 
 ## Fase 14 — Onboarding y Offboarding
@@ -1155,6 +1223,242 @@ Depende de: Workflows (10), Admin Center (11), worker y lib/email (9a), API (13)
 
 **Criterio de cierre:** un alta completa desde preboarding hasta el día 1 y una baja con revocación de accesos verificada, ambas con su bitácora de auditoría.
 
+### ➕ Alcance frente a SuccessFactors (2026-12-30) — Fase 14a, Employee Central
+
+#### Alcance
+
+- **EC-01 — FTE planificado, FTE actual y horas estándar (D79).** El FTE planificado va en la posición y el actual en el registro laboral, ambos `numeric` y con vigencia. El FTE es horas semanales entre horas estándar; las estándar salen de la posición, la clasificación, la ubicación o la entidad legal, en ese orden. Sin valor, el FTE no se calcula y la pantalla lo dice. Incluye la pantalla para crear y editar posiciones, que hoy no existe. Existe hoy: `positions.fte`, sin pantalla; `ec_job_information` no tiene FTE ni horas.
+- **EC-02 — Varios ocupantes, vacantes calculadas, excesos y traslapes (D79).** Una posición admite uno o varios ocupantes, según su configuración. La ocupación a una fecha (vacante, parcial, completa o excedida) se calcula, y `is_vacant` deja de capturarse. Al exceder, la regla del tenant avisa o bloquea; por defecto avisa. Los traslapes de registros de una misma persona se validan al guardar; su regla exacta se confirma al abrir la fase. Existe hoy: `positions.is_vacant`, que solo escriben los seeds.
+- **EC-03 — División en la estructura organizacional.** Nivel nuevo de la estructura, con etiquetas y vigencia como el resto de los objetos de la organización (D66). Hoy no existe: los nombres de división del seed son solo nombres de `business_units`. Su lugar en la jerarquía se confirma al abrir la fase.
+- **EC-04 — Centro de costos como objeto jerárquico.** Hoy `departments.cost_center` es texto de hasta 64 caracteres. Pasa a un objeto con código, nombre y padre; el texto actual se migra con expand/contract (D22).
+- **EC-05 — Tipo de empleado, tipo de contrato y fecha de término.** Hoy solo existe `users.status`, con el valor `TERMINATED`. El tipo de empleado y el de contrato se proponen como picklists del sistema (D65); la fecha de término va en el registro laboral.
+- **EC-06 — Periodo de prueba, con los eventos de periodo de prueba y democión.** Hoy existen los eventos HIRE, REHIRE, JOB_CHANGE, PROMOTION, TRANSFER, DATA_CHANGE, PAY_CHANGE y TERMINATION, pero no hay periodo de prueba ni democión. Se suman como valores de la picklist de eventos (`ec_event`, como en la Fase 21, D66), con su motivo.
+- **EC-07 — Fechas de antigüedad y de servicio.** Hoy solo existe `users.hire_date`. Se agregan la fecha de antigüedad y la de inicio de servicio, con vigencia. La conversión de `hire_date` a `date` ya está en la sección de Onboarding y no se repite aquí.
+- **EC-08 — Grado y rango salarial, con compa-ratio.** Hoy `job_classifications.pay_grade` es texto, y `job_informations.salary_min` y `salary_max` no tienen uso. Se agregan rangos por grado, con vigencia, y el compa-ratio, que es el sueldo entre el punto medio del rango. Sueldos y rangos piden «Ver dato sensible».
+- **EC-09 — Componentes de pago recurrentes y únicos, y sus grupos.** Hoy `ec_compensation` guarda un solo sueldo y un `pay_group`. Se agregan componentes recurrentes y únicos, agrupados por grupo de componentes. La planeación de compensación y bonos es POST-01, no esta clave.
+- **EC-10 — Jerarquía efectiva, organigrama de personas y Job Relationships (D74).** Lo escrito arriba, en la sección de D74, sigue igual; aquí solo se registra la clave. Existe hoy: `ec_job_information.manager_id`, con vigencia, y `/org-chart`, que se arma por posiciones.
+- **EC-11 — Cambios masivos con vista previa y bitácora.** Hoy la importación CSV solo cubre objetos base y picklists (`apps/web/src/app/(protected)/admin-center/manage-data/actions.ts`); no hay cambios masivos de personas. Cada cambio muestra primero una vista previa con filas válidas, rechazadas y su efecto. Al confirmar, aplica solo lo confirmado y deja bitácora por fila.
+- **EC-12 — Ficha de persona por bloques, configurable y con foto.** Hoy existen `/employees/[id]` y `/profile`, sin foto: solo iniciales. Los bloques se configuran en Admin Center y la foto se guarda en `stored_files` (D75), con su propia lectura por RBP. La foto se valida y pierde sus metadatos (EXIF).
+- **EC-13 — Constancias generadas desde plantilla.** Hoy no existe. La plantilla se guarda en tablas propias de esta fase, con borrador y versión publicada, porque el motor de D80 llega en la 16 y no lista este tipo. Si después se pasa a ese motor, se decide al abrir la 16. El PDF generado se guarda en `stored_files`, y las constancias con datos sensibles piden «Ver dato sensible».
+- **EC-14 — Trabajadores externos.** Proveedor, orden de trabajo, vigencia y responsable interno. Se cuentan aparte del headcount de empleados (REP-01), no tienen compensación y su acceso mínimo termina con la vigencia. Por definir con el usuario al abrir la fase: si consumen licencia, y si su cuenta es una fila de `users` o una tabla aparte (D13). Su token no lleva el claim que abre las políticas de los empleados, ni desde el hook ni desde `app_metadata`: entra solo por políticas o funciones propias. Se prueba en la Data API, Storage, las rutas y las Server Actions, y desactivarla corta el acceso en la siguiente petición. Sus cursos obligatorios se conectan en la 22a (LMS-13).
+
+#### Modelo de datos propuesto
+
+La foto (EC-12) y los PDF (EC-13) amplían D75, que hoy solo admite imágenes PNG y WebP con una lista cerrada de propósitos: suman el tipo PDF y propósitos nuevos, cada uno con su propia lectura. Antes de servir un archivo que no sea imagen se resuelve la CSP propia de esas rutas, ya anotada en el PR 12 de la Fase 11.
+
+**Tablas nuevas**
+
+- `position_records` (EC-01 y EC-02): vigencia de la posición, FTE planificado, horas estándar y máximo de ocupantes (D79).
+- `divisions` y `division_labels` (EC-03): la división y sus etiquetas (D76).
+- `cost_centers` (EC-04): centro de costos con código, nombre y padre.
+- `pay_grades` y `pay_grade_ranges` (EC-08): grado y su rango mínimo, medio y máximo, con vigencia.
+- `pay_components` y `pay_component_groups` (EC-09): componentes recurrentes o únicos y sus grupos.
+- `ec_job_relationships` (EC-10): relación con tipo de picklist y vigencia (nombre propuesto; D74 no lo fija).
+- `ec_service_dates` (EC-07): antigüedad e inicio de servicio, con vigencia.
+- `ec_constancia_templates` y `ec_constancias` (EC-13): plantilla con versiones y constancia emitida, con el hash del archivo.
+- `ec_mass_changes` y `ec_mass_change_rows` (EC-11): lote de cambios, su vista previa y el resultado por fila.
+- `external_suppliers`, `external_workers` y `external_work_orders` (EC-14): proveedor, persona externa y orden de trabajo con vigencia y responsable interno.
+
+**Tablas que cambian**
+
+- `positions` (EC-01 y EC-02): `fte` pasa a `position_records` e `is_vacant` deja de existir, porque la ocupación se calcula; expand/contract (D22).
+- `ec_job_information` (EC-01, EC-02, EC-05 y EC-06): gana horas semanales, horas estándar usadas, FTE, tipo de empleado, tipo de contrato y fecha de término. Su `position_id` pasa a `(tenant_id, position_id)`, contra `positions (tenant_id, id)`.
+- `users` (EC-02): `position_id` se retira con expand/contract (D22); sus lectores pasan a la posición vigente.
+- `departments` (EC-04): `cost_center`, que es texto, pasa a `cost_center_id`.
+- `job_classifications` (EC-08): `pay_grade`, que es texto, pasa a referencia a `pay_grades`.
+- `ec_compensation` (EC-09): sigue con `base_salary`; los componentes van en tabla nueva.
+- `ec_event` (EC-06): valores nuevos de la picklist; sin tabla nueva.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ningún DELETE para `authenticated` (solo soft delete) y GRANT explícito (D77).
+
+#### Admin Center y permisos de RBP
+
+- Admin Center, sección de Employee Central: la regla de exceso por tenant (avisar o bloquear; por defecto avisar), los catálogos de División, centros de costo, grados y componentes, y las horas estándar de respaldo por ubicación o entidad legal. La regla de exceso se versiona y es transportable (D58).
+- Existentes que se usan: `ec.manage_positions` (edit) para posiciones y FTE; `ec.manage_org_structure` (edit) para División y centros de costo; `ec.manage_job_structure` (edit) para grados; `ec.manage_compensation` (edit) para rangos y componentes.
+- `ec.view_compensation` (view, sensible) para sueldos, rangos y compa-ratio, además de «Ver dato sensible» (Fase 11, PR 11).
+- Nuevas: `ec.manage_capacity` (edit, AAL2) para la regla de exceso; `ec.manage_mass_changes` (edit, AAL2) para EC-11; `ec.manage_external_workers` (edit, AAL2) y `ec.view_external_workers` (view) para EC-14.
+- La suma de ocupación corre en una función SECURITY DEFINER limitada al tenant. Devuelve solo el estado (vacante, parcial, completa o excedida), nunca nombres de otros ocupantes (D47). Toma el tenant de la sesión, pide una llave de RBP también para las fechas futuras y fija `search_path`.
+- El módulo `pos_mgmt` (`is_pos_mgmt_active`) enciende la validación de ocupación. Con el módulo apagado no se valida capacidad.
+
+#### Dependencias
+
+- Con la Fase 11 (marco MDF, D66): esta fase usa sus registros de organización y la configuración de Admin Center.
+- Con la 14b: el alta y la baja toman la posición, el FTE, el tipo de contrato y la fecha de término de esta fase.
+- Con la Fase 22 (RC-02), que consume esta fase: la aprobación de requisiciones con FTE disponible depende de las preguntas 1 y 2 de D79 (si una oferta reserva lugar y si una persona en licencia ocupa la posición), que se responden al abrir esta fase.
+- Con la Fase 22b (REP-01 y REP-02): consume FTE, vacantes y costo. Esta fase publica su vista de reporte (D55).
+- Con la Fase 20: los datos personales de esta fase los registra la propia 20, porque la 14a es anterior a ella.
+- Con LMS: EC-14 usa los cursos obligatorios de externos, y el dato que usa es la asignación y el avance. La fase cierra sin LMS; esa parte va oculta con `module_enabled(tenant, 'lms')` y se cierra en la 22a (LMS-13, punto 14a).
+- Las preguntas 1 a 3 de D79 se responden al abrir la fase.
+
+#### PRs
+
+1. EC-01 y 02
+2. EC-03 y 04
+3. EC-05 a 07
+4. EC-08 y 09
+5. EC-10
+6. EC-11
+7. EC-12 y 13
+8. EC-14
+
+#### Criterio de cierre
+
+Contra la base local (`supabase start`), con dos tenants:
+
+- Una posición de 1.0 FTE con dos ocupantes de 0.5 se calcula como completa; un tercer ocupante avisa, o bloquea si el tenant lo fijó.
+- Dos asignaciones simultáneas que juntas exceden la posición: si el tenant bloquea, una pasa y la otra se rechaza; si avisa, pasan las dos y la segunda deja su aviso. Ninguna calcula con una ocupación vieja (prueba concurrente).
+- Sin horas estándar, el FTE no se calcula y la pantalla lo dice.
+- La cuenta de un externo deja de entrar al terminar su vigencia, y mientras dura no lee datos de empleados.
+- Un cambio masivo con una fila rechazada aplica solo lo confirmado y deja una entrada de bitácora por fila.
+- Un tenant no ve posiciones, FTE, sueldos ni proveedores externos del otro (RLS, con los dos tenants).
+- `is_vacant` no se escribe y ninguna lectura de `users.position_id` queda en el código (búsqueda en el repo y prueba de lecturas).
+- Con el módulo LMS apagado, los cursos de externos no aparecen y la fase cierra.
+- Las pantallas nuevas pasan e2e y axe. Publica su vista de reporte (D55).
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+### ➕ Alcance frente a SuccessFactors (2026-12-30) — Fase 14b, Onboarding y Offboarding
+
+Lo ya escrito en las secciones «Onboarding» y «Offboarding» (preboarding, firma, tareas, IMSS, revocación de accesos y finiquito) sigue como está arriba. Esta fase solo agrega las claves de abajo.
+
+#### Alcance
+
+- **ONB-01 — Alta, reingreso, cambio interno (crossboarding) y baja.** Hoy no hay flujo de alta ni de baja: existen los eventos HIRE, REHIRE, JOB_CHANGE y TERMINATION (`supabase/migrations/20261216000200`) y la bandera `is_onb_active`. Cada flujo parte de un evento de EC con fecha efectiva. El cambio interno crea un registro laboral nuevo, sin borrar el anterior (D73), y la baja cierra el registro vigente con su motivo.
+- **ONB-02 — Dependientes y varios contactos de emergencia.** Hoy hay un solo contacto de emergencia (`ec_personal_information.emergency_contact_name` y `emergency_contact_phone`) y no hay dependientes. Ambos pasan a tablas propias, con permisos por campo, como datos personales sensibles.
+- **ONB-03 — Registro patronal y salario diario integrado.** Hoy no existe. El registro patronal se guarda por entidad legal, cuyo único dato fiscal hoy es `legal_entities.rfc`. El salario diario integrado se calcula con las reglas vigentes a la fecha del alta; esas reglas se validan al abrir la fase.
+- **ONB-04 — Motor de reglas de negocio.** Hoy no existe: `business_rules` y `object_definitions` se eliminaron (`supabase/migrations/20261215000500`). Una regla dice qué estatus fija un motivo, qué valores por defecto se ponen al contratar y qué tareas de onboarding se crean. Es un motor acotado, con condiciones de lista cerrada y sin código libre.
+
+#### Modelo de datos propuesto
+
+**Tablas nuevas**
+
+- `onboarding_processes` (ONB-01): un proceso por persona y evento (alta, reingreso, cambio interno o baja), con su estado y fecha efectiva.
+- `onboarding_task_templates` (ONB-01): plantillas de tareas por puesto o ubicación.
+- `onboarding_tasks` (ONB-01): tareas por responsable (RH, jefe, TI y buddy). La aprobación usa `workflow_requests` (Fase 10), sin tabla nueva.
+- `person_dependents` (ONB-02): dependientes, con parentesco en picklist y vigencia.
+- `person_emergency_contacts` (ONB-02): varios contactos por persona, con orden de prioridad.
+- `employer_registrations` (ONB-03): registro patronal por entidad legal, con vigencia.
+- `integrated_daily_salaries` (ONB-03): salario diario integrado por registro laboral, con la regla usada y la fecha de cálculo.
+- `hr_business_rules` y `hr_business_rule_actions` (ONB-04): reglas con versión y sus acciones (nombre propuesto; `business_rules` ya fue eliminada).
+
+**Tablas que cambian**
+
+- `ec_personal_information` (ONB-02): los campos de un solo contacto de emergencia pasan a `person_emergency_contacts`; expand/contract (D22).
+- `ec_job_information` (ONB-01): el evento de alta, reingreso, cambio interno y baja usa el motivo y la fecha efectiva del registro; sin columnas nuevas.
+- `users` (ONB-04): `status` sigue con `TERMINATED`; una regla puede fijarlo cuando el motivo lo indica. Sin columna nueva.
+- `legal_entities` (ONB-03): sin cambios; el registro patronal va en su tabla.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ningún DELETE para `authenticated` (solo soft delete) y GRANT explícito (D77).
+
+#### Admin Center y permisos de RBP
+
+- Admin Center, sección de Onboarding (D61): plantillas de tareas por puesto o ubicación, reglas de negocio y registro patronal. Las reglas se versionan y son transportables (D58).
+- Existentes que se usan: `ec.manage_employees` (edit) para alta y baja; `ec.manage_event_reasons` (edit) para motivos; `admin.manage_workflows` (edit) para las aprobaciones; `ec.view_compensation` (sensible) para el salario diario.
+- Nuevas: `onb.manage_templates` (edit) para plantillas de tareas; `onb.manage_rules` (edit, AAL2) para las reglas; `onb.run_tasks` (edit) para que cada responsable cierre sus tareas; `ec.view_dependents` (view, sensible) para dependientes y contactos de emergencia, que son datos de Employee Central y siguen visibles con `onb` apagado.
+- El módulo `onb` (`is_onb_active`) enciende el flujo. Con el módulo apagado, el alta de EC sigue como hoy.
+
+#### Dependencias
+
+- Con la 14a: el alta toma la posición, el FTE, el tipo de contrato y el periodo de prueba de esta fase.
+- Con las fases 10 y 11: workflows para aprobaciones y Admin Center para la configuración. La salida de datos de finiquito a nómina por API, ya escrita arriba, depende de la Fase 13, que va después; la 14b cierra sin ella.
+- Con la Fase 16: las metas iniciales, ya escritas en «Onboarding», se conectan al plan de metas (PM-04) en la 16. La 14b cierra sin ellas.
+- Con la Fase 22 (RC-08): al contratar, el candidato entra como alta de esta fase. La 14b no depende de RCM para cerrar.
+- Con la Fase 20: los datos personales de dependientes y contactos los registra la propia 20.
+- Con LMS: la asignación automática de cursos al ingresar y la baja en LMS, ya escritas en esta fase, se cierran en la 22a (LMS-13). El dato que usarán es la asignación y su avance. Mientras tanto, esas tareas quedan ocultas con `module_enabled(tenant, 'lms')`, y la fase cierra sin LMS.
+
+#### PRs (propuesta)
+
+1. ONB-02: dependientes y contactos de emergencia.
+2. ONB-03: registro patronal y salario diario integrado.
+3. ONB-04: motor de reglas, con su prueba antes del flujo que lo usa.
+4. ONB-01: alta, reingreso, cambio interno y baja, con sus tareas.
+
+#### Criterio de cierre
+
+Contra la base local (`supabase start`), con dos tenants:
+
+- Alta, reingreso, cambio interno y baja de dos personas, una por tenant. Cada uno deja su bitácora y sus registros de EC con fecha efectiva; la baja cierra el registro previo.
+- Dependientes y contactos: un tenant no ve los del otro, y sin «Ver dato sensible» no aparecen.
+- Una regla de prueba fija el estatus y crea tareas. Sin regla, el alta no cambia.
+- El salario diario se calcula con un caso ficticio y su resultado coincide con la regla validada.
+- Con el módulo LMS apagado, el alta y la baja cierran completas.
+- El flujo de alta y el de baja pasan e2e y axe, con capturas en los tres breakpoints (9c). Publica su vista de reporte (D55).
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 15 — JPB y TIH
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar. La fila de la tabla de fases sigue como está arriba.
+
+### Alcance
+
+- **JPB-01 — Familias y roles con plantilla de perfil por secciones, versionada.** Hoy existen `job_families`, `job_roles` y `job_classifications`, en el marco de la Fase 11 (PR 5d), pero no hay plantilla de perfil. La plantilla tiene borrador y versión publicada; una versión publicada no cambia. Esta fase no espera al motor de D80 (Fase 16), que no lista este tipo: guarda sus plantillas en tablas propias con el mismo patrón. Si después pasan a ese motor, se decide al abrir la 16.
+- **JPB-02 — Competencias con conductas y preguntas de entrevista.** Las competencias son parte de TIH (Principio 1). Cada una gana conductas por nivel y preguntas de entrevista. Hoy `skill_ontology` tiene `category`, y no hay conductas ni preguntas. Las preguntas las usa la Fase 22 (RC-07).
+- **JPB-03 — Biblioteca de atributos y escalas en TIH.** Hoy la escala de `employee_skills` es fija, de 1 a 5, y no hay biblioteca de atributos ni escalas configurables. Cada tenant define sus escalas; las 1 a 5 actuales se migran como escala por defecto, sin cambiar sus valores. Las escalas de calificación del formulario (PM-03, Fase 16) son otra cosa: se conectan después por referencia y no se copian.
+- **JPB-04 — Growth Portfolio por persona.** Hoy solo existe el radar de `/skills-hub`. El portafolio reúne habilidades, certificaciones, experiencias y objetivos de la persona, cada uno con su vigencia y su fuente. Lo ve la persona; su jefe lo ve según RBP.
+- **JPB-05 — Brecha entre la persona y el rol.** La brecha se calcula al leer, comparando `job_role_skills.required_proficiency_level` con la autoevaluación y la evaluación del jefe (`employee_skills`). Hoy `/skills-hub` no muestra la brecha como cifra.
+
+### Modelo de datos propuesto
+
+**Tablas nuevas**
+
+- `job_profile_templates`, `job_profile_template_versions` y `job_profile_sections` (JPB-01): plantilla de perfil, sus versiones y sus secciones.
+- `skill_behaviors` (JPB-02): conductas por nivel de una competencia, con etiquetas en varios idiomas (D76).
+- `interview_questions` (JPB-02): preguntas de entrevista ligadas a una competencia.
+- `rating_scales` y `rating_scale_levels` (JPB-03): escalas por tenant, con sus niveles y etiquetas.
+- `talent_attributes` (JPB-03): biblioteca de atributos, cada uno con su escala.
+- `growth_portfolio_items` (JPB-04): elementos del portafolio por persona, con tipo en picklist, vigencia y fuente.
+
+**Tablas que cambian**
+
+- `employee_skills` (JPB-03): `self_assessed_level` y `manager_assessed_level` pasan de la escala fija a la escala de la competencia; expand/contract (D22).
+- `skill_ontology` (JPB-02 y JPB-03): se vincula a su escala y a la biblioteca de atributos; `category` no cambia.
+- `job_role_skills` (JPB-05): `required_proficiency_level` se valida contra la escala de la competencia.
+- `job_roles` (JPB-01): referencia a la plantilla de perfil vigente.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ningún DELETE para `authenticated` (solo soft delete) y GRANT explícito (D77).
+
+### Admin Center y permisos de RBP
+
+- Admin Center, sección de TIH y JPB: biblioteca de atributos, escalas, competencias con conductas y preguntas, y plantillas de perfil. Se versionan y son transportables (D58).
+- Existentes que se usan: `tih.ontology` (edit) y `tih.job_requirements` (edit), para el catálogo y los requisitos del rol.
+- Existentes de lectura y edición de habilidades: `tih.employee_skills` (view y edit). La autoevaluación no pide llave: cada quien escribe la suya con `upsert_self_assessment()`. La evaluación del jefe usa `tih.manager_assessment` (edit, sensible).
+- Nuevas: `tih.manage_scales` (edit) para escalas; `jpb.manage_profile_templates` (edit, AAL2) para plantillas de perfil.
+- Módulos: `tih` ya existe en `tenant_module`. El módulo `jpb` es nuevo y se propone como valor nuevo, como en D64.
+
+### Dependencias
+
+- Con la Fase 14a: familias, roles, clasificaciones y posiciones son la base de las plantillas y de la brecha.
+- Con la Fase 16: PMGM consume TIH y los perfiles (Principio 2).
+- Con la Fase 18b: el Career Worksheet (CDP-02) usa la brecha de JPB-05.
+- Con la Fase 22 (RC-07 y RC-06): las preguntas de entrevista y la búsqueda por habilidad usan el catálogo de esta fase.
+- Con LMS: los cursos para cubrir brechas y actualizar habilidades son el dato de LMS. El dato que usa esta fase es el curso sugerido por la brecha y su avance. Se conectan en la 22a (LMS-13, punto 15) y se ocultan con `module_enabled(tenant, 'lms')` mientras tanto. La fase cierra sin LMS.
+- Los datos personales de esta fase los registra la propia 20.
+
+### PRs (propuesta)
+
+1. JPB-03: biblioteca de atributos y escalas, base de las demás.
+2. JPB-02: competencias con conductas y preguntas.
+3. JPB-01: plantillas de perfil.
+4. JPB-04: Growth Portfolio.
+5. JPB-05: brecha entre la persona y el rol.
+
+### Criterio de cierre
+
+Contra la base local (`supabase start`), con dos tenants y datos ficticios:
+
+- Una escala nueva no cambia las calificaciones de otro tenant; las 1 a 5 migradas conservan sus valores.
+- Una versión publicada de perfil no cambia cuando se edita el borrador.
+- La brecha de una persona de prueba coincide con el cálculo esperado, con el rol y su nivel requerido.
+- Un tenant no ve atributos, escalas ni portafolios del otro (RLS, con los dos tenants).
+- El portafolio solo lo ve la persona y quien RBP autoriza.
+- Con el módulo LMS apagado, la brecha y el portafolio funcionan sin cursos.
+- Las pantallas nuevas pasan e2e y axe. Publica su vista de reporte (D55).
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
 ---
 
 ## Fase 16 — PMGM v2
@@ -1163,6 +1467,366 @@ Plantillas de formulario, rating scales, route maps y metas de desempeño.
 
 - Desde D65 (decisión del usuario del 2026-12-07): `continuous_feedbacks.category` (`FeedbackCategory`) pasa de enum a picklist del sistema del Picklist Center al construir la pantalla del feedback, con `ALTER … TYPE text` que conserva los mismos códigos.
 - Convertir `period_start`, `period_end` y `due_date` de `performance_goals` de `timestamptz` a `date` con expand/contract (D22). Hoy guardan la medianoche UTC y se muestran con `formatDateOnly()`, que depende de que la sesión de Postgres esté en UTC (D42).
+
+### ➕ Alcance frente a SuccessFactors (2026-12-30) — Fase 16, PMGM v2
+
+#### Alcance
+
+- **PM-01 — Motor de plantillas y editor visual (D80).** Hoy no hay tablas de plantillas. El motor se construye aquí, con borrador, versión publicada y retirada, vista previa por rol y paso, y editor visual. Pregunta para el usuario al abrir la fase: si las plantillas de constancia (EC-13) y de perfil de puesto (JPB-01) pasan a este motor, que serían dos tipos más de los que lista D80.
+- **PM-02 — XML propio: importar, exportar y edición avanzada (D80).** Esquema propio del producto, sin copiar DTD de SAP. Rechaza DTD y entidades externas, limita tamaño y profundidad, valida con zod después de leer y es todo o nada, con errores por línea. Tiene su permiso, AAL2, rate limiter y bitácora. Las pruebas usan XML ficticios.
+- **PM-03 — Escalas de calificación y route maps.** Hoy no hay escalas de calificación; los workflows solo cubren `ec_job_information`, `ec_compensation` y `ec_personal_information`. El route map dice las etapas de un formulario y quién actúa en cada una; no es un workflow (D80).
+- **PM-04 — Plan de metas: categorías, campos, pesos, estados y permisos.** Hoy existe `performance_goals`, con `createGoal` y `sendFeedback` en `apps/web/src/app/(protected)/performance/actions.ts`; no hay plan de metas, edición ni avance. Las metas de desempeño no se mezclan con las de desarrollo (Principio 3).
+- **PM-05 — Metas en cascada y alineación.** Hoy no existe. Una meta de la persona puede alinearse a una del jefe o del área, y la alineación queda registrada.
+- **PM-06 — Biblioteca de metas.** Hoy no existe. Catálogo de metas reutilizables por rol o categoría, por tenant y con versiones.
+- **PM-07 — Autoevaluación y evaluación del jefe.** Hoy solo existe para habilidades (`employee_skills`, con `manager_assessed_level`), no para desempeño.
+- **PM-08 — Calificación calculada y ajuste manual con justificación.** Hoy `users.performance_score` y `potential_score` se leen con `talent_scores()`, y la app no los escribe. La calificación sale de los pesos del plan (PM-04); el ajuste manual exige justificación y queda en bitácora.
+- **PM-09 — Firmas del formulario.** Hoy no existe. Firman la persona y su jefe, cada quien con su propia sesión y con bitácora; si la firma exige AAL2 se decide al abrir la fase, porque no toda persona tiene MFA; la firma electrónica usa el adaptador de la 14b (local o prueba).
+- **PM-10 — Vista de equipo del jefe.** Hoy solo existe la pestaña «Mi Equipo» de `/skills-hub`, sin desempeño. Usa `pmgm.manage_team_goals` y `pmgm.view_team_feedback`, ambas sensibles.
+- **PM-11 — Plan de mejora (los cursos se conectan en la 22a).** Hoy no existe. El plan guarda acciones a mano, con responsable y fecha. Los cursos son dato de LMS y llegan en la 22a (LMS-13).
+- **PM-12 — Lanzamiento masivo y seguimiento del ciclo.** Hoy no hay ciclos. Un ciclo se lanza a una población de RBP con una versión publicada fija y se sigue por estado.
+- **PM-13 — Convertidor de XML de SuccessFactors.** El resultado entra como borrador y reporta lo convertido, lo que requiere revisión y lo no compatible. Solo se prueba con XML ficticios.
+- **PM-14 — Equipos dinámicos: integrantes de varias áreas, responsable, vigencia, objetivos y resultados clave (OKR) con avance.** Hoy los grupos dinámicos son de RBP, no de equipo. Pertenecer a un equipo no da permisos de RBP sobre sus integrantes.
+
+#### Modelo de datos propuesto
+
+**Tablas nuevas**
+
+- `form_templates`, `form_template_versions`, `form_template_sections`, `form_template_fields`, `form_template_permissions` y `form_template_imports` (PM-01 y PM-02): el motor de D80, con el origen y el SHA-256 de cada importación.
+- `form_scales` y `form_scale_levels` (PM-03): escalas de calificación.
+- `route_maps` y `route_map_steps` (PM-03): etapas de un formulario y quién actúa en cada una.
+- `goal_plans` y `goal_plan_categories` (PM-04): plan de metas, con categorías, pesos y estados.
+- `goal_alignments` (PM-05): alineación de una meta con la del jefe o el área.
+- `goal_library_items` (PM-06): biblioteca de metas, con versiones.
+- `performance_assessments` (PM-07): autoevaluación y evaluación del jefe, por ciclo y persona.
+- `performance_ratings` (PM-08): calificación calculada y ajuste con justificación.
+- `form_signatures` (PM-09): firmas del formulario, con la versión firmada.
+- `improvement_plans` y `improvement_plan_actions` (PM-11): plan de mejora y sus acciones.
+- `review_cycles` (PM-12): ciclo lanzado, con la versión publicada fija.
+- `dynamic_teams`, `dynamic_team_members`, `dynamic_team_objectives` y `key_results` (PM-14): equipos, integrantes, objetivos y resultados clave con avance.
+
+**Tablas que cambian**
+
+- `performance_goals` (PM-04 y PM-05): gana plan, categoría, peso y estado. Su `period_start`, `period_end` y `due_date` pasan a `date` como ya está escrito arriba.
+- `users` (PM-08): `performance_score` deja de ser la fuente y `talent_scores()` lee el desempeño de `performance_ratings`. `potential_score` sigue como fuente del potencial hasta la 18a. Expand/contract (D22).
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ningún DELETE para `authenticated` (solo soft delete) y GRANT explícito (D77).
+
+#### Admin Center y permisos de RBP
+
+- Admin Center, sección de PMGM: plantillas, escalas, route maps, planes de metas, biblioteca, ciclos y equipos. Todo se versiona y es transportable (D58).
+- Existentes: `pmgm.manage_goal_plans` (edit) para planes; `pmgm.manage_team_goals` (edit, sensible); `pmgm.view_team_feedback` (view, sensible); `pmgm.give_feedback` y `pmgm.view_own_goals`.
+- Nuevas: `pmgm.manage_templates` (edit, AAL2) para el motor; `pmgm.import_xml` (edit, AAL2) y `pmgm.export_xml` (view, AAL2, con bitácora) para PM-02; `pmgm.launch_cycles` (edit, AAL2) para PM-12; `pmgm.manage_teams` (edit) para PM-14; `pmgm.view_ratings` (view, sensible) para calificaciones.
+- Un XML no otorga permisos de RBP; un rol que nombra y no existe es un error. Módulo `pmgm`, ya existente en `tenant_module`.
+
+#### Dependencias
+
+- Con las fases 14a y 15: la 14a aporta la jerarquía (D74) y la 15 los perfiles y las competencias que se evalúan. La firma electrónica usa el adaptador de la 14b.
+- Con las fases 17 y 18b: la 17 usa el tipo 360 de D80 y la 18b el de plan de desarrollo.
+- Con la Fase 14b: al construir PM-04 se conectan las metas iniciales del alta.
+- Con la Fase 19: CPM-04 consulta CPM desde el formulario de desempeño.
+- Con la Fase 22: RC-01 usa las plantillas de requisición, candidato, solicitud y oferta del mismo motor.
+- Con la Fase 20: los datos personales de desempeño los registra la propia 20.
+- Con LMS: las metas (PM-04) y el plan de mejora (PM-11) usarán cursos. El dato es el curso asignado y su avance. Se conecta en la 22a (LMS-13, punto 16) y se oculta con `module_enabled(tenant, 'lms')` mientras tanto. La fase cierra sin LMS.
+
+#### PRs (propuesta; PM-13 es el último)
+
+1. PM-01: motor de plantillas y editor visual.
+2. PM-02: XML propio, importar y exportar.
+3. PM-03: escalas y route maps.
+4. PM-04: plan de metas.
+5. PM-05 y PM-06: cascada y biblioteca.
+6. PM-07: autoevaluación y evaluación del jefe.
+7. PM-08: calificación calculada y ajuste.
+8. PM-09: firmas.
+9. PM-10: vista de equipo del jefe.
+10. PM-11: plan de mejora.
+11. PM-12: lanzamiento masivo y seguimiento.
+12. PM-14: equipos dinámicos.
+13. PM-13: convertidor de XML de SuccessFactors (último PR).
+
+#### Criterio de cierre
+
+Contra la base local (`supabase start`), con dos tenants:
+
+- Una plantilla publicada no cambia cuando se edita su borrador. Un ciclo lanzado conserva su versión (Principio 6).
+- Un XML con DTD o entidad externa se rechaza. Un XML con un error no deja cambios y reporta la línea.
+- La vista previa por rol y paso muestra lo que ve cada rol (e2e).
+- Una calificación con ajuste manual sin justificación se rechaza; ambas quedan en bitácora.
+- Plantillas, ciclos y equipos de un tenant no aparecen en el otro.
+- Pertenecer a un equipo no da lectura de sus integrantes (prueba de RBP).
+- El convertidor de un XML ficticio produce un borrador con su reporte de tres grupos.
+- Con LMS apagado, las metas y el plan de mejora funcionan sin cursos.
+- Las pantallas nuevas pasan e2e y axe, con capturas. Publica su vista de reporte (D55).
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 17 — 360 Multi-Rater
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar. La fila de la tabla de fases sigue como está arriba.
+
+### Alcance
+
+- **MR-01 — Categorías de evaluador con mínimo, máximo y peso.** Hoy no existe ninguna evaluación de 360. Cada plantilla 360 define sus categorías (por ejemplo, jefe, pares, reportes directos y otros), con mínimo y máximo de evaluadores y peso. Los límites y los pesos se validan al publicar la plantilla.
+- **MR-02 — Nominación y aprobación de evaluadores.** La persona evaluada propone evaluadores dentro de los límites de cada categoría, y la aprobación pasa por un workflow (D59). Si el jefe falta, el jefe efectivo (D74) enruta la aprobación; RBP no escala.
+- **MR-03 — Anonimato con umbral por categoría.** Si una categoría tiene menos respuestas que su umbral, no se muestra por separado, ni se puede obtener restando las demás del total. Los comentarios libres pasan por la misma regla. Lo que no se muestra no se puede deducir desde otra pantalla ni desde la API. Ni `authenticated` ni `prisma_app` leen las respuestas directamente: salen solo por la función que aplica el umbral, y solo con el ciclo cerrado. Los identificadores, las horas, la bitácora y los avisos no permiten unir a un evaluador con lo que respondió. Se propone un umbral de al menos 3, por confirmar al abrir la fase.
+- **MR-04 — Reporte detallado de resultados.** Muestra resultados por categoría y por competencia, con las reglas de MR-03 y con la lectura que dan las llaves de RBP. Lo consume la 22b como vista de reporte (D55).
+
+### Modelo de datos propuesto
+
+**Tablas nuevas**
+
+- `rater_categories` (MR-01): categoría de evaluador por plantilla 360, con mínimo, máximo, peso y umbral de anonimato.
+- `rater_nominations` (MR-02): evaluador propuesto por persona evaluada y categoría, con su estado de aprobación. El vínculo con el evaluador vive en esta tabla y no en las respuestas.
+- `review_360_responses` (MR-03): respuestas por categoría y pregunta, sin el evaluador en la fila; se referencian por un identificador que solo lee la función de la fase.
+
+**Tablas que cambian**
+
+- `workflow_object_types` (MR-02): se agrega el tipo de la nominación. Solo se agregan filas. Las plantillas 360 usan `form_templates` de D80, creada en la Fase 16 (tipo 360). El agregado de MR-04 se calcula en una función SECURITY DEFINER que aplica el umbral; no hay tabla de agregados.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ningún DELETE para `authenticated` (solo soft delete) y GRANT explícito (D77).
+
+### Admin Center y permisos de RBP
+
+- Admin Center, sección de 360: categorías, umbrales, mínimos y máximos por plantilla. Se versiona y es transportable (D58).
+- Nuevas: `mr.manage_config` (edit, AAL2) para la configuración; `mr.approve_nominations` (edit) para aprobar evaluadores cuando no hay workflow del jefe; `mr.view_results` (view, sensible) para resultados y comentarios.
+- Responder una invitación no pide permiso adicional: la invitación es de la persona que la recibe.
+- Módulo nuevo `mr`, que se propone como valor nuevo de `tenant_module`, como en D64.
+
+### Dependencias
+
+- Con la Fase 16: el tipo 360 de D80 y el ciclo de PM-12.
+- Con la Fase 10: workflows para la aprobación de nominaciones.
+- Con la Fase 14a: la jerarquía efectiva (D74) y las posiciones que definen las categorías de jefe y de pares.
+- Con la Fase 22b: MR-04 es una vista de reporte (D55); no se abre ningún dato sin la regla de MR-03.
+- Con la Fase 20: los datos personales de evaluadores y respuestas los registra la propia 20.
+- Con LMS: esta fase no usa LMS; no hay conexión que ocultar y la fase cierra sin LMS.
+
+### PRs (propuesta)
+
+1. MR-01: categorías y plantilla 360.
+2. MR-02: nominación y aprobación.
+3. MR-03: respuestas y anonimato.
+4. MR-04: reporte de resultados.
+
+### Criterio de cierre
+
+Contra la base local (`supabase start`), con dos tenants:
+
+- Una nominación por encima del máximo de su categoría se rechaza; por debajo del mínimo, la lista de evaluadores no se puede enviar a aprobación.
+- Con menos respuestas que el umbral, ni la base ni la API devuelven la categoría sola. La prueba se hace con SQL directo y con la Data API.
+- Ni la tabla de respuestas ni el reporte muestran al evaluador.
+- Quien no tiene `mr.view_results` no ve agregados.
+- Un tenant no ve plantillas, nominaciones ni respuestas del otro.
+- Las pantallas de nominación y de reporte pasan e2e y axe. Publica su vista de reporte (D55).
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 18a — Calibración y Sucesión
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar. Lo ya escrito en la fila de la Fase 18a sobre D47, D65 y D74 (políticas de lectura, picklists y los tres modos de nominación) sigue vigente.
+
+### Alcance
+
+- **SDM-01 — Plantilla de calibración y fuentes de datos.** Hoy no existe calibración. La plantilla define qué datos ve cada sesión y de dónde vienen: EC, TIH, PMGM (Fase 16) y los resultados de 360 (Fase 17). CPM no es fuente en esta fase, porque llega en la 19.
+- **SDM-02 — Sesión con responsable, facilitador, participantes y revisor ejecutivo.** Hoy no existe. Cada sesión tiene sus roles nombrados. El revisor ejecutivo revisa los cambios antes de cerrar, y una sesión abierta bloquea el cambio de modo de sucesión (D74).
+- **SDM-03 — Distribución guía u obligatoria.** Hoy no existe. La guía muestra la distribución esperada por nivel; en modo obligatorio, la sesión no se cierra con un resultado fuera de ella. Si admite excepciones justificadas se confirma al abrir la fase.
+- **SDM-04 — Matriz de desempeño y potencial.** Hoy `users.performance_score` y `potential_score` son dos números, leídos con `talent_scores()`, sin matriz y sin escritor en la app. La matriz es una rejilla de 3 por 3 con etiquetas por celda configurables. La calificación final de la sesión queda en `calibration_entries`.
+- **SDM-05 — Tarjeta y búsqueda de talento (el historial de cursos se conecta en la 22a).** Hoy no existe. `/api/colleagues` solo busca personas. La tarjeta reúne calibración, sucesión, grupos de talento y habilidades (TIH), con lectura por RBP.
+- **SDM-06 — Criticidad de la posición y cobertura de sucesores.** Hoy `succession_plans.criticality` va sobre `position_title`, texto libre, sin FK a `positions`. Pasa a una referencia a la posición, al rol o al titular, según el modo de D74; la criticidad de la posición se guarda en modo `position`. La cobertura cuenta sucesores listos por nivel de preparación.
+- **SDM-07 — Talent pools e historial de nominaciones.** Hoy existen `talent_pools`, `talent_pool_entries` y `succession_nominees` como esquema, sin pantallas, con la escritura revocada en `succession_plans` y `talent_pools`. Cada cambio de nominación o de grupo queda en un historial.
+- **SDM-08 — Nota.** D74 permite tres modos de nominación (posición, rol o persona). Con Position Management, SuccessFactors nomina solo por posición. Esta fase no cambia lo que D74 decide.
+
+### Modelo de datos propuesto
+
+**Tablas nuevas**
+
+- `calibration_templates` (SDM-01): plantilla de sesión, con sus fuentes y versiones.
+- `calibration_sessions` y `calibration_session_participants` (SDM-02): sesión, sus roles y sus participantes.
+- `calibration_distribution_guides` (SDM-03): distribución esperada por nivel, con su modo (guía u obligatoria).
+- `calibration_entries` (SDM-04): calificación de desempeño y potencial de una persona en una sesión, con el ajuste y su justificación.
+- `nine_box_cells` (SDM-04): etiquetas de las nueve celdas, por tenant.
+- `succession_history` (SDM-07): historial de nominaciones y de cambios en grupos de talento.
+
+**Tablas que cambian**
+
+- `succession_plans` (SDM-06): `criticality` pasa de enum a picklist (D65), y `position_title` a una referencia según el modo, con FK compuesta por tenant (D74); expand/contract (D22).
+- `succession_nominees` (SDM-06 y SDM-07): se lee para la cobertura; sin cambios de columnas.
+- `talent_pool_entries` (SDM-07): sin cambios de columnas; se agrega la pantalla.
+- `users` (SDM-04): `potential_score` deja de ser la fuente principal. `talent_scores()` lee las calificaciones calibradas de `calibration_entries`; sin calibración, el desempeño sale de `performance_ratings` (Fase 16) y el potencial sigue saliendo de `users.potential_score`. Expand/contract (D22).
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ningún DELETE para `authenticated` (solo soft delete) y GRANT explícito (D77).
+
+### Admin Center y permisos de RBP
+
+- Admin Center, sección de Sucesión: plantilla de calibración, guía de distribución, celdas de la matriz y modo de nominación (D74). Se versiona y es transportable (D58).
+- Existentes: `sdm.manage_succession` (edit) para la configuración de sucesión; `sdm.nominate_successors` (edit, sensible) para nominar.
+- Nuevas: `sdm.manage_succession_config` (edit, AAL2), que D74 ya pide para cambiar el modo; `sdm.run_calibration` (edit, AAL2) para la sesión; `sdm.review_calibration` (edit) para el revisor ejecutivo; `sdm.view_talent_cards` (view, sensible) para la tarjeta; `sdm.manage_pools` (edit) para talent pools.
+- Lo ya escrito en la fila 18a sobre las políticas de lectura de `succession_nominees`, `talent_pool_entries` y `job_informations`, y sobre la llave de calificaciones (D47), sigue vigente.
+- Módulo `sdm`, ya existente en `tenant_module`.
+
+### Dependencias
+
+- Con las fases 14a, 15, 16 y 17: la plantilla lee EC (posiciones y FTE), TIH, PMGM y 360.
+- Con la Fase 18b: esta fase no depende de ella; el plan de desarrollo no aparece en la tarjeta en esta fase.
+- Con la Fase 19: CPM no es fuente aquí. Si se suma a la calibración se pregunta al usuario al abrir la 19.
+- Con LMS: el historial de cursos en la tarjeta (SDM-05) es el dato de LMS. Se toma el curso completado o el certificado, y se conecta en la 22a (LMS-13, punto 18a). Mientras tanto se oculta con `module_enabled(tenant, 'lms')`. La fase cierra sin LMS.
+- Con la Fase 20: los datos personales de sesiones y tarjetas los registra la propia 20.
+
+### PRs (propuesta)
+
+1. SDM-01 y SDM-04: plantilla y matriz.
+2. SDM-02 y SDM-03: sesión y distribución.
+3. SDM-06 y SDM-07: criticidad, cobertura, talent pools e historial, sobre los tres modos de D74 y su asistente de cambio.
+4. SDM-05: tarjeta y búsqueda de talento.
+
+SDM-08 es una nota y no tiene PR.
+
+### Criterio de cierre
+
+Contra la base local (`supabase start`), con dos tenants y datos ficticios:
+
+- Una sesión de un tenant no aparece en el otro. Un participante sin «Ver dato sensible» no ve calificaciones.
+- Una sesión abierta bloquea el cambio de modo de sucesión (D74).
+- Las personas de prueba caen en celdas válidas de la matriz, una por persona.
+- Una criticidad con una posición de otro tenant se rechaza con FK compuesta.
+- En modo obligatorio, una sesión fuera de la distribución no se cierra; en modo guía, avisa y se cierra.
+- Las pantallas de sesión, matriz y tarjeta pasan e2e y axe. Publica su vista de reporte (D55).
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 18b — Career Development y mentoring
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar. La fila de la tabla de fases sigue como está arriba.
+
+### Alcance
+
+- **CDP-01 — Plan de desarrollo, separado del de desempeño (Principio 3).** Hoy no existe plan de desarrollo. Es un plan propio, con su tipo en el motor de D80 (Fase 16) y sus propias tablas. No comparte tabla ni columna con el plan de metas de desempeño, y un cambio en uno no toca el otro.
+- **CDP-02 — Career Worksheet y preparación para el rol objetivo.** Hoy no existe. La hoja de cada persona fija un rol objetivo y muestra la brecha hacia él, tomada de JPB-05 (Fase 15), con las calificaciones de PMGM y 360 como referencia.
+- **CDP-03 — Rutas de carrera.** Hoy no existe. Una ruta es una secuencia de roles (`job_roles`, D66) con los requisitos de TIH de cada paso. Se configura en Admin Center.
+- **CDP-04 — Actividades de aprendizaje capturadas a mano en metas de desarrollo (los cursos de LMS se conectan en la 22a).** Hoy no existe. Cada actividad se captura con su fecha y su evidencia, dentro del plan de desarrollo de CDP-01.
+- **CDP-05 — Programas de mentoring.** Hoy no existe. Un programa tiene mentores y aprendices en pares, con objetivos y vigencia. Nadie es mentor de sí mismo, y ser mentor no da permisos de RBP sobre el aprendiz.
+- **CDP-06 — Opportunity Marketplace: proyectos internos, roles y mentores sugeridos por habilidades de TIH, con reglas explicables y aprobación del jefe.** Hoy no existe. Cada sugerencia muestra sus razones; la aprobación del jefe (con el jefe efectivo de D74 cuando falte) confirma la asignación. Las vacantes internas se conectan en la 22 (RC-05) y los cursos en la 22a.
+
+### Modelo de datos propuesto
+
+**Tablas nuevas**
+
+- `development_plans` y `development_plan_items` (CDP-01 y CDP-04): plan de desarrollo de una persona y sus actividades capturadas a mano, con fecha y evidencia.
+- `career_worksheets` (CDP-02): hoja por persona y rol objetivo, con la brecha de la fecha de cálculo.
+- `career_paths` y `career_path_steps` (CDP-03): ruta de carrera y sus roles en orden.
+- `mentoring_programs` y `mentoring_pairs` (CDP-05): programa, y par de mentor y aprendiz con vigencia.
+- `opportunities` y `opportunity_matches` (CDP-06): proyecto, rol o mentor sugerido, con las razones de la sugerencia y la decisión del jefe.
+
+**Tablas que cambian**
+
+- Ninguna tabla existente cambia. `performance_goals` no se toca (Principio 3), y el plan de desarrollo usa tablas nuevas.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ningún DELETE para `authenticated` (solo soft delete) y GRANT explícito (D77).
+
+### Admin Center y permisos de RBP
+
+- Admin Center, sección de Desarrollo: rutas de carrera, programas de mentoring, reglas del Marketplace y plantilla del plan de desarrollo (tipo de D80). Se versiona y es transportable (D58).
+- Existentes: `tih.employee_skills` (view) para leer habilidades; `pmgm.view_own_goals` para las metas propias, sin mezclarse con el plan de desarrollo.
+- Nuevas: `cdp.manage_paths` (edit) para rutas; `cdp.manage_mentoring` (edit) para programas; `cdp.manage_marketplace` (edit, AAL2) para las reglas; `cdp.view_development` (view) para el plan propio y el del equipo, con RBP.
+- Módulo nuevo `cdp`, que se propone como valor nuevo de `tenant_module`, como en D64.
+
+### Dependencias
+
+- Con la Fase 14a: roles, posiciones y la jerarquía efectiva (D74) para las rutas y las aprobaciones.
+- Con la Fase 15: la brecha (JPB-05), las habilidades y los requisitos de TIH.
+- Con la Fase 16: el motor de D80 para la plantilla del plan de desarrollo.
+- Con la Fase 18a: la tarjeta de talento no muestra el plan de desarrollo en esta fase.
+- Con la Fase 22: RC-05 conecta las vacantes internas con CDP-06.
+- Con la Fase 20: los datos personales de planes, mentores y oportunidades los registra la propia 20.
+- Con LMS: CDP-04 y CDP-06 usan cursos. El dato es el curso asignado o el avance de una actividad. Se conecta en la 22a (LMS-13, punto 18b) y se oculta con `module_enabled(tenant, 'lms')` mientras tanto. La fase cierra sin LMS.
+
+### PRs (propuesta)
+
+1. CDP-01 y CDP-04: plan de desarrollo y actividades a mano.
+2. CDP-02: Career Worksheet.
+3. CDP-03: rutas de carrera.
+4. CDP-05: programas de mentoring.
+5. CDP-06: Opportunity Marketplace.
+
+### Criterio de cierre
+
+Contra la base local (`supabase start`), con dos tenants y datos ficticios:
+
+- El plan de desarrollo y el de metas de desempeño de una persona no comparten tabla ni columna, y un cambio en uno no altera el otro (Principio 3).
+- La brecha del Career Worksheet coincide con el cálculo esperado para un rol objetivo de prueba.
+- Cada sugerencia del Marketplace muestra sus razones; sin aprobación del jefe no hay asignación.
+- Rutas, mentores y oportunidades de un tenant no aparecen en el otro (RLS, con los dos tenants).
+- Con el módulo LMS apagado, las actividades a mano y el Marketplace funcionan sin cursos.
+- Las pantallas nuevas pasan e2e y axe. Publica su vista de reporte (D55).
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 19 — CPM y Feedback Continuo
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar.
+
+Lo que ya existe sigue como está arriba: el feedback en `continuous_feedbacks` y la pantalla `/performance`, con `createGoal` y `sendFeedback` en `apps/web/src/app/(protected)/performance/actions.ts`.
+
+### Alcance
+
+- **CPM-01 — Actividades y logros ligados a metas.** Cada actividad y cada logro se liga a una meta de `performance_goals` de la misma persona. Hoy no existe: solo hay metas y feedback. Un logro es evidencia; por sí solo no cambia la meta ni la calificación.
+- **CPM-02 — Temas y reuniones 1:1 con historial.** Reuniones entre la persona y su jefe, con temas, acuerdos y su historial. Hoy no existe. Las notas privadas de cada parte solo las ve su autor.
+- **CPM-03 — Feedback dado, recibido y solicitado.** Parcial: hoy se puede dar feedback (`continuous_feedbacks`, pantalla `/performance`). Se agrega el solicitado, y una vista del dado y del recibido. Sigue abierto lo que dice la fila de la fase: quién de RH ve el feedback no privado (D47). La solicitud queda en la bitácora; quien la recibe decide si responde.
+- **CPM-04 — Consulta de CPM desde el formulario de desempeño.** El formulario de la Fase 16 (PM-01) muestra, solo de lectura, las actividades, logros, 1:1 y feedback del periodo. El formulario no escribe CPM y solo muestra lo que RBP deja ver a quien lo abre (D47).
+
+### Modelo de datos propuesto
+
+Tablas nuevas:
+- `cpm_activities` (CPM-01): actividad ligada a una meta.
+- `cpm_achievements` (CPM-01): logro ligado a una meta o a una actividad.
+- `cpm_one_on_ones` (CPM-02): reunión 1:1 con fecha y participantes.
+- `cpm_one_on_one_topics` (CPM-02): temas y acuerdos de cada reunión, que ven las dos partes.
+- `cpm_private_notes` (CPM-02): nota privada de una parte; su política solo deja leerla a su autor.
+- `cpm_feedback_requests` (CPM-03): solicitud de feedback de una persona a otra, con estado.
+
+Tablas que cambian:
+- `continuous_feedbacks` (CPM-03): se agrega la liga opcional a una solicitud. Expand/contract (D22).
+- `performance_goals` (CPM-01): sin cambio de columnas; CPM solo la lee.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ninguna política DELETE para `authenticated` (soft delete) y GRANT explícito (D77).
+
+Vista de reporte (D55): `rpt_cpm_v1`, con `security_invoker = true`.
+
+Datos personales: los registra la Fase 20 (DR-05), porque esta fase va antes de ella.
+
+### Admin Center y permisos de RBP
+
+- Admin Center: temas sugeridos de la reunión 1:1 y periodos de revisión, como configuración de la fase (Principio 4).
+- Existentes (catálogo `rbp_permission_catalog`): `pmgm.give_feedback` (edit, user), `pmgm.view_own_goals` (view y edit, user) y `pmgm.view_team_feedback` (view, user, sensible).
+- Nuevas: `pmgm.manage_cpm` (edit, user; actividades, logros y 1:1 propios), `pmgm.view_team_cpm` (view, user, sensible; el equipo del jefe) y `pmgm.request_feedback` (edit, user).
+- CPM no tiene bandera de módulo propia en `tenant_modules` (enum de D64). Propuesta: usar `is_pmgm_active`. Si el usuario quiere licenciarlo aparte, se agrega un valor al enum en esta fase.
+
+### Dependencias
+
+- Depende de la Fase 16 (PM-01, el formulario donde se consulta CPM, y las metas de PMGM).
+- No se conecta con LMS. La fase cierra sin LMS.
+- Ningún módulo anterior depende de esta fase. Pregunta para el usuario al abrirla: si CPM se suma como fuente de la calibración (SDM-01).
+
+### PRs
+
+1. (propuesta) CPM-01: actividades y logros.
+2. (propuesta) CPM-02: temas y reuniones 1:1.
+3. (propuesta) CPM-03: feedback dado, recibido y solicitado.
+4. (propuesta) CPM-04: consulta desde el formulario de desempeño.
+
+### Criterio de cierre
+
+Con dos tenants en la base local: una persona crea actividad, logro, 1:1 y solicitud de feedback; su jefe ve solo lo que `pmgm.view_team_cpm` le deja ver; una persona de otro tenant no ve nada; las notas privadas solo las ve su autor; el formulario de la Fase 16 muestra CPM solo de lectura. Pruebas e2e con Playwright local y axe en las pantallas nuevas.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
 
 ---
 
@@ -1186,6 +1850,292 @@ Data Retention & Transparency Module, incluido el autoservicio ARCO (LFPDPPP 202
 ### Known Risk — Una persona anonimizada puede volver a entrar
 
 Registrado el 2026-12-28; se resuelve en esta fase. Una persona anonimizada puede volver a entrar con su correo y contraseña; leído en el código, no probado. `anonymize_user()` cambia el correo de `users`, pero la cuenta en `auth.users` conserva el suyo y la membresía sigue activa. Si entra, puede volver a guardar preferencias, avisos y favoritos, y el disparador no los borra una segunda vez. D10 sigue rigiendo: no se anonimiza en empresas productivas hasta la Fase 20.
+
+### ➕ Alcance frente a SuccessFactors (2026-12-30) — Fase 20, DRTM
+
+Lo que ya está arriba (autoservicio ARCO, bloqueo y las observaciones de ARCO) sigue como está arriba.
+
+#### Alcance
+
+- **DR-01 — Retención por país y entidad legal.** Política de retención por tipo de dato, según el país y la entidad legal de la persona. Hoy no existe: solo hay `arco_requests` y `anonymize_user()` (D10). Las únicas purgas son técnicas (límites de tasa y archivos huérfanos del worker, `apps/worker/src/storage-sweep.ts`). El país sale de `legal_entities.country` y de `locations.country`; el plazo de cada país se valida al abrir la fase.
+- **DR-02 — Vista previa de la purga, limitada por la población de RBP.** Quien revisa una purga ve solo a las personas de su población (D47) y los conteos por tipo de dato, nunca los valores.
+- **DR-03 — Aprobación por una persona distinta de quien la solicita.** Una purga la pide una persona y la aprueba otra con permiso. Nadie aprueba su propia solicitud. Como no hay DELETE, la purga anonimiza con una función guardada, como `anonymize_user()` (D10): conserva las filas de `audit_logs` sin los valores, alcanza también los archivos de `stored_files`, revisa de nuevo la retención legal al ejecutar y solo toca el conjunto aprobado. Cada paso queda en la bitácora.
+- **DR-04 — Retención legal que frena la purga.** Una retención legal, por persona o por expediente, impide la purga y se ve en la vista previa. Hoy no existe.
+- **DR-05 — Cada módulo posterior registra aquí sus datos personales.** Registro de tratamientos: qué datos guarda cada módulo, para qué, por cuánto tiempo y quién los ve. Esta fase registra los módulos anteriores a ella (hasta la 19) y prueba la purga de los datos de cada uno, incluidos los de externos y dependientes. Los posteriores agregan su registro en su propia fase y prueban su purga, no solo la registran.
+
+#### Modelo de datos propuesto
+
+Tablas nuevas:
+- `retention_policies` (DR-01): plazo por tipo de dato, país y entidad legal, versionado.
+- `retention_purge_requests` (DR-02 y DR-03): solicitud de purga, vista previa y aprobación por una persona distinta.
+- `retention_legal_holds` (DR-04): retención legal por persona o expediente.
+- `personal_data_registry` (DR-05): tratamiento por módulo, con datos, finalidad, plazo y quién los ve.
+
+Tablas que cambian:
+- `arco_requests` (DR-03): la purga de supresión se liga a su solicitud ARCO. Expand/contract (D22).
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ninguna política DELETE para `authenticated` (soft delete) y GRANT explícito (D77).
+
+Vista de reporte (D55): `rpt_retention_v1`, con `security_invoker = true`.
+
+#### Admin Center y permisos de RBP
+
+- Admin Center: políticas de retención por país y entidad, el registro de tratamientos y los bloqueos legales.
+- Existentes: `arco.manage` (view, admin; catálogo de D63). `anonymize_user()` no pide esta llave, como ya se anota arriba.
+- Nuevas: `drtm.manage_policies` (edit, admin), `drtm.request_purge` (edit, admin), `drtm.approve_purge` (edit, admin), `drtm.manage_legal_holds` (edit, admin), `drtm.view_purge_preview` (view, admin).
+- Todas las acciones piden AAL2, `can()` y la bitácora. La base rechaza que quien pidió una purga la apruebe, aunque tenga las dos llaves.
+
+#### Dependencias
+
+- Depende de la Fase 9a (worker) y de la Fase 11 (ARCO y Admin Center).
+- La baja de la Fase 14b aplica la retención de esta fase, pero la 14b va antes. Propuesta, por confirmar: la 14b cierra con la retención pendiente registrada, y esta fase la aplica después a las bajas ya hechas.
+- LMS: la Fase 22a (LMS-13) conecta la retención, el bloqueo y el ARCO en el Moodle del tenant; el dato son la cuenta, el avance y los certificados de la persona. Esta fase cierra sin LMS.
+
+#### PRs
+
+1. (propuesta) DR-01: políticas de retención por país y entidad.
+2. (propuesta) DR-02 y DR-04: vista previa y retención legal.
+3. (propuesta) DR-03: solicitud, aprobación por otra persona y purga.
+4. (propuesta) DR-05: registro de tratamientos de los módulos hasta la 19.
+
+#### Criterio de cierre
+
+Con dos tenants en la base local: un plazo distinto por país se aplica a sus personas; la vista previa de una persona limitada por su población no muestra personas fuera de ella; quien pide una purga no la aprueba; una retención legal impide la purga; la purga es idempotente y su bitácora no lleva valores; el registro de tratamientos cubre los módulos hasta la 19. Pruebas e2e y axe en los dos diálogos nuevos.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 21 — Time Tracking
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar.
+
+Hoy no existe ningún módulo de tiempo. Solo hay la bandera `is_tme_active` (`tenant_modules`, D64) y las zonas horarias de `locations.timezone`.
+
+### Alcance
+
+- **TT-01 — Perfil de tiempo y tipos de tiempo.** Cada persona tiene un perfil de tiempo (horas, días y tipos permitidos). Cada tipo de tiempo (trabajo, ausencia, extra) tiene su código. Hoy no existe.
+- **TT-02 — Horarios de trabajo y turnos.** Horario por persona, con vigencia, y turnos rotativos. Un cambio de horario no reescribe los días ya registrados.
+- **TT-03 — Calendario de festivos.** Calendario por país, entidad legal o ubicación, configurable en Admin Center. La lista oficial de festivos se valida al abrir la fase.
+- **TT-04 — Cuentas de tiempo: acumulación, saldo y vencimiento.** Cada cuenta lleva movimientos con fecha de vencimiento. El saldo sale de los movimientos; nadie lo edita directamente.
+- **TT-05 — Vacaciones y ausencias con aprobación.** Solicitud, aprobación del jefe y descuento de la cuenta. Las ausencias (LOA) y el regreso de una ausencia entran como valores nuevos de la picklist «Event» (`ec_event`, D66), con sus motivos. Cancelar una ausencia aprobada revierte sus movimientos. El motivo médico de una ausencia es dato sensible.
+- **TT-06 — Hoja de tiempo y horas extra.** Captura semanal, aprobación y horas extra según el perfil. Sin aprobación, la hoja no sale a nómina.
+- **TT-07 — Reloj checador por adaptador.** Las marcas llegan por un adaptador local o de prueba; el proveedor real se conecta en la Fase 23. Cada marca guarda su origen y no se edita: una corrección es un registro nuevo. No se guarda biometría ni ubicación sin decisión del usuario y aviso de privacidad.
+- **TT-08 — Reglas laborales de México, configurables y validadas al abrir.** Jornada, descansos, horas extra y vacaciones se configuran por tenant. Sus valores se validan al abrir la fase; aquí no se afirman.
+
+### Modelo de datos propuesto
+
+Tablas nuevas:
+- `time_profiles` (TT-01): perfil de tiempo por persona o grupo.
+- `time_types` (TT-01): tipos de tiempo con su código.
+- `work_schedules` y `work_schedule_shifts` (TT-02): horario con vigencia y turnos.
+- `holiday_calendars` y `holidays` (TT-03): festivos por país, entidad o ubicación.
+- `time_accounts` y `time_account_movements` (TT-04): cuenta de tiempo y sus movimientos con vencimiento.
+- `absence_requests` (TT-05): solicitud de ausencia, con su aprobación.
+- `timesheets` y `timesheet_lines` (TT-06): hoja semanal y sus renglones.
+- `time_clock_events` (TT-07): marcas con su origen.
+- `labor_rule_sets` (TT-08): reglas laborales por tenant, versionadas.
+
+Tablas que cambian:
+- `picklist_values` (TT-05): valores nuevos de «Event» (LOA y regreso). Solo se agregan filas, sin cambio de columnas.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ninguna política DELETE para `authenticated` (soft delete) y GRANT explícito (D77).
+
+Vista de reporte (D55): `rpt_tme_v1`, con `security_invoker = true`.
+
+Datos personales: esta fase los registra en el registro de DRTM (DR-05), porque va después de la 20.
+
+### Admin Center y permisos de RBP
+
+- Admin Center, sección del módulo `tme`: perfiles y tipos de tiempo, horarios, calendarios de festivos, reglas laborales y el adaptador del reloj.
+- Existentes: `admin.manage_picklists` (edit, admin), para los valores de «Event», y `admin.manage_modules` (edit, admin), para encender el módulo.
+- Nuevas: `tme.manage_profiles` (edit, admin), `tme.manage_calendars` (edit, admin), `tme.approve_absences` (edit, user; su equipo), `tme.approve_timesheets` (edit, user; su equipo), `tme.view_team_time` (view, user, sensible) y `tme.manage_clock_adapter` (edit, admin).
+- Módulo: `tme` (`is_tme_active`, D64). Sin el módulo encendido no se crea ninguna cuenta ni hoja.
+
+### Dependencias
+
+- Depende de la Fase 14a (la información laboral vigente, para el horario y el perfil) y de la Fase 11 (picklists y Admin Center).
+- La fila de la Fase 21 dice que consume la API de la Fase 13. La 13 va después (orden de ejecución), así que esta fase usa su adaptador local y la API se conecta cuando la 13 exista. Esta fase no cierra con la 13.
+- Nómina: la salida es un adaptador local o de prueba (Fase 23 conecta el real).
+- LMS: no se conecta con LMS. La fase cierra sin LMS.
+
+### PRs
+
+1. (propuesta) TT-01 y TT-02: perfiles, tipos y horarios.
+2. (propuesta) TT-03 y TT-04: festivos y cuentas de tiempo.
+3. (propuesta) TT-05: vacaciones y ausencias, con los valores de «Event».
+4. (propuesta) TT-06: hoja de tiempo y horas extra, con salida a nómina por adaptador.
+5. (propuesta) TT-07: reloj checador por adaptador.
+6. (propuesta) TT-08: reglas laborales, validadas al abrir la fase.
+
+### Criterio de cierre
+
+Con dos tenants en la base local: una ausencia aprobada descuenta de la cuenta, y su cancelación revierte el descuento; un saldo vencido no se usa; una hoja sin aprobar no sale por el adaptador de nómina; una marca conserva su origen y una corrección es un registro nuevo; las reglas de TT-08 se prueban con los valores validados al abrir la fase. Pruebas e2e y axe en la solicitud y la aprobación.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 22 — RCM
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar.
+
+Hoy no existe ninguna pieza de reclutamiento. Solo hay la bandera `is_rcm_active` y el módulo `rcm` (`tenant_modules`, D64).
+
+### Alcance
+
+- **RC-01 — Plantillas de requisición, candidato, solicitud y oferta (D80).** Cuatro plantillas por tenant, con versiones. Lo lanzado conserva su versión (Principio 6). Una oferta enviada nunca cambia su plantilla.
+- **RC-02 — Aprobación de requisición con FTE disponible (D79).** La requisición pide un FTE sobre una posición. La aprobación revisa la ocupación a la fecha y aplica la regla del tenant: avisar o bloquear (D79). La pregunta abierta 1 de D79 (si una oferta reserva lugar) se responde al abrir la 14a; si allá queda que no, aquí se confirma para las ofertas.
+- **RC-03 — Estatus de candidatos configurables.** Estatus en una picklist del sistema (Picklist Center, D65), con su orden y sus transiciones. Cada cambio queda en la bitácora. Un estatus con candidatos no se borra.
+- **RC-04 — Portal de empleo y publicación de vacantes.** Página pública con las vacantes publicadas. Solo se publican requisiciones aprobadas, y la publicación no lleva datos internos. Toda solicitud pública pasa por el servidor, con zod, rate limiter y CAPTCHA por adaptador (de prueba hasta la 23); `anon` no lee ni escribe las tablas, y el tenant sale del host (D21). El CV lleva límite de tamaño y revisión de su tipo real, sin Storage anónimo (amplía D75). La respuesta es la misma exista o no el candidato, y se escribe con una función guardada, nunca con `service_role`.
+- **RC-05 — Vacantes internas y referidos; conexión con CDP-06.** Las personas de la empresa ven las vacantes internas, sin salario ni nombres de otros candidatos. Cada referido registra quién lo refiere. Las oportunidades internas se conectan con CDP-06 (Fase 18b).
+- **RC-06 — Búsqueda de candidatos.** Búsqueda en el banco de candidatos con filtros de habilidades de TIH (`skill_ontology`). Solo busca dentro de la población de RBP de quien busca.
+- **RC-07 — Agenda y evaluación de entrevistas.** Entrevistas con panel y evaluación con las competencias y preguntas de JPB-02. Cada entrevistador evalúa antes de ver las calificaciones de los demás.
+- **RC-08 — Aprobación y carta de oferta; al contratar inicia el Onboarding.** La oferta se aprueba por workflow (D59) y genera la carta con su plantilla. Al aceptarse, inicia el alta de la Fase 14b.
+- **RC-09 — Aviso de privacidad y retención del candidato.** Aviso de privacidad por requisición. El plazo de retención de los candidatos no contratados sale de la política de la Fase 20 (DR-01).
+- **RC-10 — Portal de agencias: cuentas externas por tenant, nunca empleados (D13).** Cada agencia ve solo las vacantes que le asignan y los candidatos que envió. Pide MFA, controla los duplicados y tiene una regla de propiedad del candidato. Sus cuentas no son filas de `users`, y su token no lleva el claim que abre las políticas de los empleados, ni desde el hook ni desde `app_metadata`: entra solo por políticas o funciones propias, probadas en la Data API, Storage, las rutas y las Server Actions. El aviso de duplicado no revela datos del candidato existente.
+
+### Modelo de datos propuesto
+
+Tablas nuevas:
+- `requisitions` (RC-02): requisición sobre una posición, con su FTE pedido.
+- `job_postings` (RC-04): publicación de una requisición aprobada.
+- `candidates` (RC-03 y RC-06): persona candidata del tenant.
+- `candidate_applications` (RC-03): candidato en una requisición, con su estatus.
+- `referrals` (RC-05): referido con quién lo refiere.
+- `interviews`, `interview_panelists` e `interview_evaluations` (RC-07): entrevista, panel y evaluación.
+- `job_offers` (RC-08): oferta, su aprobación y la carta generada.
+- `privacy_notices` (RC-09): aviso de privacidad por requisición.
+- `agencies` y `agency_accounts` (RC-10): agencia y sus cuentas externas.
+- `agency_submissions` (RC-10): candidatos que envía cada agencia, con la regla de propiedad.
+
+Tablas que cambian:
+- `workflow_object_types` (RC-02 y RC-08): se agregan los tipos de objeto de requisición y de oferta. Solo se agregan filas.
+
+Las plantillas usan las tablas de D80 (`form_templates` y sus versiones); esta fase no crea tablas de plantillas.
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ninguna política DELETE para `authenticated` (soft delete) y GRANT explícito (D77).
+
+Vista de reporte (D55): `rpt_rcm_v1` (el embudo de la Fase 22b), con `security_invoker = true`.
+
+Datos personales de candidatos: esta fase los registra en el registro de DRTM (DR-05), porque va después de la 20.
+
+### Admin Center y permisos de RBP
+
+- Admin Center, sección del módulo `rcm`: plantillas (D80), estatus de candidatos, publicación, agencias y avisos de privacidad.
+- Todas las llaves son nuevas (no existe ninguna `rcm.*` en `rbp_permission_catalog`): `rcm.manage_templates` (edit, admin), `rcm.manage_postings` (edit, admin), `rcm.manage_agencies` (edit, admin, AAL2), `rcm.manage_requisitions` (edit, user), `rcm.approve_requisitions` (edit, user; por workflow), `rcm.view_candidates` (view, user, sensible), `rcm.manage_candidates` (edit, user, sensible) y `rcm.manage_offers` (edit, user, sensible).
+- Con «Ver dato sensible» (Fase 11, PR 11) el dato de candidato sale completo; sin él, sale enmascarado.
+- Módulo: `rcm` (`is_rcm_active`, D64).
+
+### Dependencias
+
+- Depende de la Fase 14a (FTE de posiciones, D79), de la Fase 14b (el alta al contratar), de la Fase 15 (JPB-02 y las habilidades de TIH), de la Fase 16 (D80), de la Fase 18b (CDP-06 para las vacantes internas) y de la Fase 20 (retención, DR-01 y DR-05).
+- LMS: RCM no se conecta con LMS. El contratado recibe sus cursos por el alta de la 14b y LMS-13 (Fase 22a), que va después. La fase cierra sin LMS.
+- No depende de la API de la Fase 13: el portal de empleo es una página de la app.
+
+### PRs
+
+1. (propuesta) RC-01 y RC-02: plantillas y requisición con FTE.
+2. (propuesta) RC-03 y RC-04: estatus y publicación.
+3. (propuesta) RC-05 y RC-06: vacantes internas, referidos y búsqueda.
+4. (propuesta) RC-07: entrevistas y evaluación.
+5. (propuesta) RC-08 y RC-09: oferta, alta por la 14b y privacidad.
+6. (propuesta) RC-10: portal de agencias, con MFA.
+
+### Criterio de cierre
+
+Con dos tenants en la base local: una requisición sin FTE disponible avisa, o no se aprueba si el tenant bloquea; una requisición aprobada se publica y una sin aprobar no; el candidato contratado inicia el alta de la 14b; un candidato no contratado se purga al cumplirse su plazo; una persona sin `rcm.view_candidates` no ve candidatos; una agencia ve solo sus vacantes y sus candidatos, y no ve los de otra agencia ni a los empleados. Pruebas e2e y axe en el portal, la agenda y la oferta.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
+---
+
+## ➕ Fase 22a — LMS
+
+Agregada el 2026-12-30 (decisión del usuario), sin renumerar. Es el último módulo en construirse: va después de RCM (22) y antes de Reportes (22b), que lee datos de todos los módulos. Sigue D81: un Moodle independiente por tenant.
+
+Hoy existe una parte: SSO con `auth_userkey` (`apps/web/src/lib/lms/moodle-client.ts`), las rutas `/lms` y `/lms/launch`, y las tablas `lms_tenant_map` y `lms_user_map`. Con un solo `MOODLE_BASE_URL` y un solo `MOODLE_WS_TOKEN`. `provisionTenantLms()` no lo llama nadie, `syncLmsUsers()` solo lo usan las pruebas, y `createUser()` pone una contraseña predecible.
+
+### Alcance
+
+- **LMS-01 — Instancia por tenant y su alta automática.** Cada tenant con LMS activo tiene su instancia (D81): contenedor, base de datos con usuario propio, archivos, subdominio y token. El alta es idempotente, con reintentos y bitácora, y la hace un proceso aparte con permisos mínimos. La web no controla Docker. Apagar el módulo suspende la instancia; borrarla es aparte, con export, confirmación y plazo de retención. Todas las instancias salen de la misma imagen, con versión fija y configuración base.
+- **LMS-02 — SSO a la instancia correcta y suspensión por baja.** El enlace temporal (`auth_userkey`) lleva a la instancia del tenant de la sesión, es de un solo uso y dura poco. La baja suspende la cuenta en Moodle, y tanto la baja como el cierre de sesión en ScaliaHR terminan su sesión allá. Se corrige la contraseña predecible de `createUser()`.
+- **LMS-03 — Perfiles de asignación por regla.** Reglas por puesto, departamento o fecha de ingreso que asignan cursos. Hoy no existe.
+- **LMS-04 — Currícula con plazo inicial y recapacitación.** Conjunto de cursos con plazo para completarlo. La recapacitación abre una asignación nueva y no reescribe la anterior.
+- **LMS-05 — Cursos obligatorios con vencimiento, avisos y escalamiento.** Vencimiento de cada asignación, aviso a la persona y escalamiento al jefe. Los avisos salen por `notification_outbox` (Fase 10).
+- **LMS-06 — Catálogo e inscripción con aprobación.** Catálogo de cursos generales y del tenant. La inscripción aprobada crea una asignación; quién aprueba se configura (propuesta: el jefe).
+- **LMS-07 — Historial de aprendizaje y sincronización de avances.** ScaliaHR guarda asignaciones e historial; Moodle guarda contenido y avance (D81). La sincronización corre en el worker y revisa `module_enabled(tenant, 'lms')`.
+- **LMS-08 — Clases con instructor, cupo y asistencia.** Clases con cupo. El instructor registra la asistencia, y cada cambio queda en la bitácora.
+- **LMS-09 — Certificados con vencimiento.** Certificado por curso, con fecha de vencimiento que dispara los avisos de LMS-05.
+- **LMS-10 — Constancia DC-3.** Constancia de capacitación con el formato oficial vigente. El formato se valida al abrir la fase.
+- **LMS-11 — Cursos generales copiados a cada instancia.** Un curso general se copia a cada instancia. Ninguna instancia comparte contenido ni avance con otra.
+- **LMS-12 — Actualización por lotes, respaldo y restauración por instancia.** Actualización: respaldo, una instancia de prueba y luego las demás, con regreso a la versión anterior (D81). Restauración por instancia; el token se emite de nuevo.
+- **LMS-13 — Cerrar las conexiones con los módulos anteriores.** La fase no cierra mientras quede una conexión pendiente. Cada una tiene su prueba de cierre:
+  - **14a — cursos obligatorios de externos.** Prueba: un externo con vigencia recibe su curso obligatorio al alta; al terminar su vigencia, su cuenta en Moodle queda suspendida.
+  - **14b — cursos al ingresar y baja.** Prueba: el alta asigna la currícula de su puesto; la baja suspende la cuenta y cierra su sesión en Moodle.
+  - **15 — cursos para cubrir brechas y actualizar habilidades.** Prueba: un curso ligado a una brecha aparece como acción; al terminarlo, la evidencia queda en la habilidad de TIH y el nivel no cambia sin aprobación.
+  - **16 — cursos en metas y plan de mejora.** Prueba: una meta con curso vinculado muestra el avance de Moodle; el plan de mejora (PM-11) asigna el curso.
+  - **18a — historial en la tarjeta de talento.** Prueba: la tarjeta muestra cursos y certificados vigentes solo a quien RBP lo permite; otra población no los ve.
+  - **18b — cursos en metas de desarrollo y oportunidades.** Prueba: una meta de desarrollo (CDP-04) y una oportunidad (CDP-06) muestran el curso requerido y su avance.
+  - **20 — retención, bloqueo y ARCO en el Moodle del tenant.** Prueba: anonimizar o bloquear a una persona suspende y anonimiza su cuenta en Moodle; la exportación ARCO la incluye; la retención de la instancia sigue la política de DR-01.
+
+### Modelo de datos propuesto
+
+Tablas nuevas:
+- `lms_instances` (LMS-01): dirección, versión, estado y fechas de suspensión y de purga, por tenant (D81).
+- `lms_instance_secrets` (LMS-01): token cifrado y versión de la llave. `authenticated` no tiene acceso (D81).
+- `lms_instance_operations` (LMS-01 y LMS-12): operación, llave de idempotencia, intentos y código de error.
+- `lms_assignment_rules` (LMS-03): reglas de asignación por puesto, departamento o ingreso.
+- `lms_curricula` y `lms_curriculum_courses` (LMS-04): currícula, sus cursos y sus plazos.
+- `lms_assignments` (LMS-03 a LMS-05): asignación de una persona a un curso, con plazo y vencimiento.
+- `lms_catalog_entries` y `lms_enrollments` (LMS-06): catálogo, inscripciones y su aprobación.
+- `lms_progress` (LMS-07): avance sincronizado desde Moodle.
+- `lms_classes`, `lms_class_sessions` y `lms_class_attendance` (LMS-08): clases, sesiones y asistencia.
+- `lms_certificates` y `lms_dc3_records` (LMS-09 y LMS-10): certificados y constancias.
+
+Tablas que cambian:
+- `lms_tenant_map` (D5 y D81): se retiran la categoría y la cohorte por tenant. Expand/contract (D22).
+- `lms_user_map`: se agrega la instancia a la que pertenece cada cuenta. Expand/contract (D22).
+
+Todas las tablas nuevas llevan `tenant_id`, ENABLE + FORCE RLS, ninguna política DELETE para `authenticated` (soft delete) y GRANT explícito (D77).
+
+Vista de reporte (D55): `rpt_lms_v1`, con `security_invoker = true`.
+
+Datos personales: los registra esta fase en el registro de DRTM (DR-05), porque va después de la 20.
+
+### Admin Center y permisos de RBP
+
+- Admin Center, sección de LMS: estado de la instancia (solo lectura), reglas de asignación, currículas, catálogo, clases y plantillas de certificado. La actualización por lotes y la restauración las corre la plataforma, no el administrador del tenant.
+- Existente (catálogo): `lms.access` (view, user).
+- Nuevas: `lms.view_instance` (view, admin; el estado de su instancia), `lms.manage_assignments` (edit, admin), `lms.manage_catalog` (edit, admin), `lms.approve_enrollments` (edit, user; el jefe), `lms.view_team_progress` (view, user, sensible) y `lms.manage_classes` (edit, user; instructor).
+- Módulo: `lms` (`is_lms_active`, D64). Sin el módulo encendido, no hay sincronización ni alta.
+
+### Dependencias
+
+- Va después de las fases 14a, 14b, 15, 16, 18a, 18b y 20 en el orden de ejecución. Las fases 19, 20, 21 y 22 cierran sin LMS; sus conexiones se hacen aquí, en LMS-13. Ninguna fase anterior depende de esta.
+- El sincronizador periódico necesita la programación de pg-boss, apagada hoy (D17), y el alta de instancias corre en un proceso aparte con su propio rol de base de datos. Ambas cosas se deciden al abrir la fase.
+- Docker local hasta la Fase 23 (D81). Un refresh entre ambientes no copia instancias ni secretos (D58); si TEST y DEV tienen instancia propia es pregunta abierta de D81.
+- Fase 23 (LAN-01): servidor, HTTPS, cron y respaldos por instancia, con la capacidad medida aquí.
+
+### PRs
+
+1. LMS-01.
+2. LMS-02.
+3. LMS-03 y LMS-04.
+4. LMS-05 y LMS-06.
+5. LMS-07.
+6. LMS-08.
+7. LMS-09 y LMS-10.
+8. LMS-11 y LMS-12.
+9. LMS-13.
+
+La fase no cierra mientras una conexión de LMS-13 siga pendiente.
+
+### Criterio de cierre
+
+Con dos tenants en la base local: la sesión, el enlace y el token de uno no funcionan en el otro, y no comparten base, archivos ni red interna; el alta de una instancia es idempotente (dos llamadas dan una sola instancia); desactivar el módulo suspende la instancia y no la borra; las siete pruebas de LMS-13 pasan; la actualización por lotes con regreso a la versión anterior está probada; la capacidad de memoria, CPU y disco por instancia queda medida y anotada. Pruebas e2e en `/lms` y `/lms/launch`, y axe en las pantallas nuevas.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
 
 ---
 
@@ -1253,6 +2203,56 @@ Depende de: worker y lib/email (9a), Admin Center con "Ver dato sensible" y el r
 
 **Criterio de cierre:** un test contra la base local compara, por cuenta y con los módulos encendidos y apagados, las filas de cada reporte estándar, de su exportación en los tres formatos y de lo que abre el enlace de un reporte programado con lo que `can()` y RLS le dejan ver a esa cuenta. Un archivo pedido por otra cuenta se rechaza al descargarlo, sin "Ver dato sensible" los campos sensibles salen enmascarados y cada exportación deja una entrada en la bitácora sin los valores.
 
+### ➕ Alcance frente a SuccessFactors (2026-12-30) — Fase 22b, Reportes
+
+Lo que ya está arriba (Report Center, constructor, dashboards y reportes estándar) sigue como está arriba.
+
+#### Alcance
+
+- **REP-01 — FTE planificado contra actual, headcount y vacantes, con los externos por separado.** Reporte sobre las posiciones y la información laboral de D79. FTE y headcount no se suman (D79). Los trabajadores externos (EC-14, Fase 14a) van en una columna aparte y no cuentan como headcount.
+- **REP-02 — Costo laboral, enmascarado sin «Ver dato sensible».** Costo de compensación por departamento, posición o entidad legal. Sin «Ver dato sensible», el costo sale enmascarado en la pantalla y en el archivo, y ningún agregado deja deducir el salario de una persona. Los agregados llevan un tamaño mínimo de grupo, que queda abierto para esta fase.
+- **REP-03 — Cumplimiento de capacitación.** Porcentaje de personas con su currícula al día, vencida y por vencer. Lee los datos de la 22a, que ya está construida; con el módulo apagado, el reporte se oculta con `module_enabled(tenant, 'lms')`.
+
+#### Modelo de datos propuesto
+
+Tablas nuevas: ninguna para REP-01 a REP-03. Las del Report Center (catálogo, carpetas, dashboards y programaciones) son del alcance que ya estaba arriba y se definen al abrir la fase.
+
+Vistas nuevas (sin tablas):
+- `rpt_positions_v1` (REP-01): FTE planificado y actual, headcount y vacantes, por posición y fecha.
+- `rpt_labor_cost_v1` (REP-02): costo laboral por departamento, posición y entidad legal.
+- `rpt_training_compliance_v1` (REP-03): cumplimiento de la currícula, por persona y por currícula.
+
+Tablas que cambian: ninguna.
+
+Las tres vistas usan `security_invoker = true` (D55), de modo que heredan RLS y las poblaciones de RBP (D47). No crean tablas, así que no hay ENABLE + FORCE RLS ni GRANT propios.
+
+#### Admin Center y permisos de RBP
+
+- Admin Center, Report Center: los tres reportes entran al catálogo de la fase. No hay configuración nueva.
+- Existentes (catálogo): `ec.view_compensation` (view, user, sensible), para REP-02.
+- Nuevas: `wfa.view_reports` (view, user; el módulo `wfa` ya existe en el enum de D64) y `wfa.manage_report_catalog` (edit, admin).
+- REP-02 pide «Ver dato sensible» (Fase 11, PR 11). Su llave no está en el catálogo de hoy; se confirma al abrir la fase.
+- REP-03 pide `lms.view_team_progress` (Fase 22a).
+- Abierto para esta fase (D55): si los reportes quedan detrás de `is_wfa_active`. Propuesta, por confirmar: sí.
+
+#### Dependencias
+
+- Depende de la Fase 14a (REP-01 y EC-14), de la Fase 14b (altas y bajas), de la Fase 16 (metas), de la Fase 18a (desempeño contra potencial), de la Fase 21 (ausentismo) y de la Fase 22 (embudo de RCM).
+- LMS: REP-03 usa el dato de LMS (curso, asignación y avance) de la Fase 22a. Con el módulo apagado, se oculta con `module_enabled(tenant, 'lms')`.
+- Depende de las vistas de reporte de las fases 14 a 22 (D55) y del worker de la Fase 9a.
+
+#### PRs
+
+1. (propuesta) REP-01: FTE, headcount y vacantes, con los externos aparte.
+2. (propuesta) REP-02: costo laboral con enmascarado.
+3. (propuesta) REP-03: cumplimiento de capacitación, después de la Fase 22a y con el módulo de LMS encendido o apagado.
+
+#### Criterio de cierre
+
+Con dos tenants en la base local, y con los módulos encendidos y apagados, las filas de REP-01, REP-02 y REP-03 coinciden con lo que `can()` y RLS dejan ver a cada cuenta. El FTE y el headcount no se suman; los externos salen aparte; sin «Ver dato sensible», el costo sale enmascarado; REP-03 no aparece con LMS apagado. Las vistas se leen con `security_invoker = true`. Pruebas e2e y axe en el Report Center.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
 ---
 
 ## Fase 23 — Lanzamiento a producción
@@ -1263,6 +2263,7 @@ Depende de: worker y lib/email (9a), Admin Center con "Ver dato sensible" y el r
 
 - Fases 9a–22 completas y probadas al 100 % en local.
 - Fase 22b (Reportes y People Analytics, D55) completa y probada al 100 % en local: el requisito es 9a–22b.
+- ➕ Fase 22a (LMS, D81) completa y probada al 100 % en local (LAN-02, decisión del usuario del 2026-12-30): el requisito sigue siendo 9a–22b, y la 22a está dentro de ese rango.
 - Cambiar el factor MFA del owner.
 - Sacar los datos demo de las migraciones a seed.sql.
 - Sin credenciales demo en ninguna pantalla.
@@ -1354,6 +2355,52 @@ Contratar PITR y encender su export por tenant:
 
 **Criterio de cierre:** ambos ambientes operando, despliegue continuo funcionando, un correo real enviado desde cada ambiente, una restauración probada (completa y por tenant), prueba de carga k6 en staging aprobada y alertas llegando ante un error forzado.
 
+### ➕ Alcance frente a SuccessFactors (2026-12-30) — Fase 23, Lanzamiento
+
+Lo que ya está arriba (requisito de entrada, dominio, ambientes, CI/CD, correo, observabilidad, respaldos y proveedores reales) sigue como está arriba. Esta fase no agrega producto.
+
+#### Alcance
+
+- **LAN-01 — Servidor de Moodle, HTTPS, cron, respaldos y monitoreo por instancia, con la capacidad medida en la 22a.** Hoy no hay servidor de Moodle de producción; la instancia de cada tenant (D81) solo corre en local. Cada instancia tiene su HTTPS, su cron, su respaldo y su alerta de monitoreo. La capacidad de memoria, CPU y disco que se mide en la 22a decide cuántas instancias caben por servidor.
+  - HTTPS: certificado por subdominio de la instancia, con la misma decisión de certificados que la sección «Dominio y CDN» de esta fase.
+  - Cron: una programación por instancia, con su registro de corridas.
+  - Respaldos: el respaldo de cada instancia guarda su base y sus archivos juntos (D81). La restauración se prueba por instancia, no solo en general.
+  - Monitoreo: estado de cada instancia (arriba, suspendida o fallando), con alerta por correo o Slack, como en la sección de observabilidad.
+- **LAN-02 — Agregar la 22a al requisito de entrada.** Anotado el 2026-12-30 en «Requisito de entrada»: sigue siendo 9a–22b, y ahora nombra la 22a, completa y probada al 100 % en local.
+
+#### Modelo de datos propuesto
+
+Tablas nuevas: no aplica. La fase no agrega producto; las tablas de LMS las crea la Fase 22a.
+
+Tablas que cambian: no aplica.
+
+#### Admin Center y permisos de RBP
+
+No aplica. La fase no agrega pantallas ni llaves de RBP. El estado de cada instancia se ve en el Admin Center de la Fase 22a.
+
+#### Dependencias
+
+- Requiere las fases 9a a 22b completas y la 22a incluida, probadas al 100 % en local (Principio 8).
+- LAN-01 depende de la capacidad medida en la 22a y de los proveedores reales detrás de los adaptadores (sección de la Fase 23).
+- Ninguna fase anterior espera a esta fase para cerrar.
+- LMS: la fase solo lleva al servidor de producción lo que ya cerró la 22a. La 22a cierra sin esta fase; esta fase no agrega pantallas ni reglas de LMS.
+- Los servicios de pago que usa esta fase se contratan solo aquí (Principio 8), con su adaptador ya probado en local.
+
+#### PRs
+
+1. (propuesta) LAN-02: comprobar el requisito de entrada, ya anotado, antes de contratar servicios.
+2. (propuesta) LAN-01: servidor de Moodle por instancia, con HTTPS.
+3. (propuesta) LAN-01: cron por instancia y su registro de corridas.
+4. (propuesta) LAN-01: respaldos y monitoreo por instancia, con una restauración de prueba por instancia.
+
+#### Criterio de cierre
+
+En staging, con la capacidad medida: una instancia de Moodle responde por HTTPS con un certificado válido; su cron corre y se ve; un respaldo de una instancia se restaura en otra de prueba; una falla forzada en una instancia dispara la alerta; ninguna instancia comparte base, archivos ni red con otra.
+
+La alerta de monitoreo dice qué instancia falla, sin datos de los tenants. Con la Fase 23 completa, el requisito de entrada es 9a–22b con la 22a incluida.
+
+> Al abrir la fase, confirmar el detalle contra la guía de SAP y presentar preguntas al usuario antes de escribir código.
+
 ---
 
 ## Mejoras posteriores al lanzamiento
@@ -1367,6 +2414,127 @@ Lo que entra después de la Fase 23, cuando la plataforma ya está en producció
   - Aviso de riesgo al administrador antes de publicar.
   - Versión y bitácora de cada cambio, con regreso a la versión anterior.
   - La misma revisión de accesibilidad que el resto de la plataforma.
+- ➕ **POST-01 — Compensación y bonos.** Después del lanzamiento, por decisión del usuario del 2026-12-30. Hoy existe en parte: `ec_compensation` guarda salario base, moneda, frecuencia, `bonus_target` y `pay_group`; no hay planeación de bonos ni componentes de bono.
+- ➕ **POST-02 — Beneficios.** Después del lanzamiento, por decisión del usuario del 2026-12-30. Hoy no existe.
+- ➕ **POST-03 — Encuestas y clima, con NOM-035.** Después del lanzamiento, por decisión del usuario del 2026-12-30. Hoy no existe. El alcance de la NOM-035 se valida contra el texto oficial vigente antes de construirla.
+- ➕ **POST-04 — Permisos de trabajo.** Después del lanzamiento, por decisión del usuario del 2026-12-30. Hoy no existe.
+- ➕ **POST-05 — Empleo concurrente y asignación internacional.** Después del lanzamiento, por decisión del usuario del 2026-12-30. Hoy no existe; depende de Position Management y del FTE de D79 (Fase 14a).
+
+---
+
+## ➕ Cobertura frente a SuccessFactors
+
+Agregada el 2026-12-30 (decisión del usuario). Una fila por clave. El estado en el código se verificó en `main` (95ffdbb) el 2026-12-30: «No existe», «Parcial» (hay una base, con su lugar) o «Existe». Ninguna pieza está completa hoy. El PR es el número dentro de la división de su fase; salvo en la 14a, la 22a y el 11b, esa división es una propuesta.
+
+| Clave | Pieza | Estado en el código | Fase | PR propuesto | Estado |
+|-------|-------|---------------------|------|--------------|--------|
+| PLT-01 | Proxy: actuar en nombre de otra persona | No existe. Solo la delegación de un paso de workflow (`lib/workflows/engine.ts`) | 11 | 11b | ⏳ Pendiente |
+| EC-01 | FTE planificado, FTE actual y horas estándar | Parcial: `positions.fte`, sin pantalla | 14a | 1 | ⏳ Pendiente |
+| EC-02 | Varios ocupantes, vacantes calculadas, excesos y traslapes | Parcial: `positions.is_vacant`, que solo escriben los seeds | 14a | 1 | ⏳ Pendiente |
+| EC-03 | División | No existe | 14a | 2 | ⏳ Pendiente |
+| EC-04 | Centro de costos jerárquico | Parcial: texto en `departments.cost_center` | 14a | 2 | ⏳ Pendiente |
+| EC-05 | Tipo de empleado, tipo de contrato y fecha de término | No existe | 14a | 3 | ⏳ Pendiente |
+| EC-06 | Periodo de prueba y democión | Parcial: hay catálogo de eventos, sin estos dos | 14a | 3 | ⏳ Pendiente |
+| EC-07 | Fechas de antigüedad y de servicio | Parcial: `users.hire_date` | 14a | 3 | ⏳ Pendiente |
+| EC-08 | Grado, rango salarial y compa-ratio | Parcial: texto en `job_classifications.pay_grade` | 14a | 4 | ⏳ Pendiente |
+| EC-09 | Componentes de pago y sus grupos | Parcial: un sueldo y `pay_group` en `ec_compensation` | 14a | 4 | ⏳ Pendiente |
+| EC-10 | Jerarquía efectiva, organigrama de personas y Job Relationships | Parcial: `ec_job_information.manager_id` y organigrama de posiciones. Ya estaba en el roadmap (D74) | 14a | 5 | ⏳ Pendiente |
+| EC-11 | Cambios masivos | No existe. La importación CSV solo cubre objetos base y picklists | 14a | 6 | ⏳ Pendiente |
+| EC-12 | Ficha de persona por bloques y foto | Parcial: `/employees/[id]` y `/profile`, sin foto ni configuración | 14a | 7 | ⏳ Pendiente |
+| EC-13 | Constancias desde plantilla | No existe | 14a | 7 | ⏳ Pendiente |
+| EC-14 | Trabajadores externos | No existe | 14a | 8 | ⏳ Pendiente |
+| ONB-01 | Alta, reingreso, cambio interno y baja | Parcial: códigos de evento, sin flujo. El alta y la baja ya estaban en el roadmap | 14b | 4 | ⏳ Pendiente |
+| ONB-02 | Dependientes y contactos de emergencia | Parcial: un contacto en `ec_personal_information` | 14b | 1 | ⏳ Pendiente |
+| ONB-03 | Registro patronal y salario diario integrado | No existe | 14b | 2 | ⏳ Pendiente |
+| ONB-04 | Motor de reglas de negocio | No existe. Ya estaba en el roadmap (D66) | 14b | 3 | ⏳ Pendiente |
+| JPB-01 | Familias y roles con plantilla de perfil | Parcial: `job_families` y `job_roles`, sin perfil | 15 | 3 | ⏳ Pendiente |
+| JPB-02 | Competencias, conductas y preguntas de entrevista | Parcial: `skill_ontology` | 15 | 2 | ⏳ Pendiente |
+| JPB-03 | Biblioteca de atributos y escalas | Parcial: escala fija de 1 a 5 en `employee_skills` | 15 | 1 | ⏳ Pendiente |
+| JPB-04 | Growth Portfolio | No existe | 15 | 4 | ⏳ Pendiente |
+| JPB-05 | Brecha entre la persona y el rol | Parcial: `job_role_skills` y el radar de `/skills-hub` | 15 | 5 | ⏳ Pendiente |
+| PM-01 | Motor de plantillas y editor visual | No existe | 16 | 1 | ⏳ Pendiente |
+| PM-02 | XML propio | No existe | 16 | 2 | ⏳ Pendiente |
+| PM-03 | Escalas de calificación y route maps | No existe | 16 | 3 | ⏳ Pendiente |
+| PM-04 | Plan de metas | Parcial: `performance_goals`, sin plan ni edición | 16 | 4 | ⏳ Pendiente |
+| PM-05 | Metas en cascada y alineación | No existe | 16 | 5 | ⏳ Pendiente |
+| PM-06 | Biblioteca de metas | No existe | 16 | 5 | ⏳ Pendiente |
+| PM-07 | Autoevaluación y evaluación del jefe | No existe para desempeño; sí para habilidades | 16 | 6 | ⏳ Pendiente |
+| PM-08 | Calificación calculada y ajuste manual | Parcial: `users.performance_score`, que la app no escribe | 16 | 7 | ⏳ Pendiente |
+| PM-09 | Firmas del formulario | No existe | 16 | 8 | ⏳ Pendiente |
+| PM-10 | Vista de equipo del jefe | No existe para desempeño; sí en `/skills-hub` | 16 | 9 | ⏳ Pendiente |
+| PM-11 | Plan de mejora | No existe | 16 | 10 | ⏳ Pendiente |
+| PM-12 | Lanzamiento masivo y seguimiento del ciclo | No existe | 16 | 11 | ⏳ Pendiente |
+| PM-13 | Convertidor de XML de SuccessFactors | No existe | 16 | 13 | ⏳ Pendiente |
+| PM-14 | Equipos dinámicos y OKR | No existe | 16 | 12 | ⏳ Pendiente |
+| MR-01 | Categorías de evaluador | No existe | 17 | 1 | ⏳ Pendiente |
+| MR-02 | Nominación y aprobación de evaluadores | No existe | 17 | 2 | ⏳ Pendiente |
+| MR-03 | Anonimato con umbral | No existe | 17 | 3 | ⏳ Pendiente |
+| MR-04 | Reporte de resultados de 360 | No existe | 17 | 4 | ⏳ Pendiente |
+| SDM-01 | Plantilla de calibración y fuentes | No existe | 18a | 1 | ⏳ Pendiente |
+| SDM-02 | Sesión de calibración | No existe | 18a | 2 | ⏳ Pendiente |
+| SDM-03 | Distribución guía u obligatoria | No existe | 18a | 2 | ⏳ Pendiente |
+| SDM-04 | Matriz de desempeño y potencial | Parcial: dos números en `users`, sin matriz | 18a | 1 | ⏳ Pendiente |
+| SDM-05 | Tarjeta y búsqueda de talento | No existe | 18a | 4 | ⏳ Pendiente |
+| SDM-06 | Criticidad de la posición y cobertura | Parcial: `succession_plans.criticality` sobre texto libre | 18a | 3 | ⏳ Pendiente |
+| SDM-07 | Talent pools e historial de nominaciones | Parcial: tablas sin pantallas | 18a | 3 | ⏳ Pendiente |
+| SDM-08 | Nota sobre los modos de nominación | No aplica: es una nota sobre D74 | 18a | Nota, sin PR | ✅ Registrada (D74) |
+| CDP-01 | Plan de desarrollo | No existe | 18b | 1 | ⏳ Pendiente |
+| CDP-02 | Career Worksheet | No existe | 18b | 2 | ⏳ Pendiente |
+| CDP-03 | Rutas de carrera | No existe | 18b | 3 | ⏳ Pendiente |
+| CDP-04 | Actividades de aprendizaje a mano | No existe | 18b | 1 | ⏳ Pendiente |
+| CDP-05 | Programas de mentoring | No existe | 18b | 4 | ⏳ Pendiente |
+| CDP-06 | Opportunity Marketplace | No existe | 18b | 5 | ⏳ Pendiente |
+| CPM-01 | Actividades y logros | No existe | 19 | 1 | ⏳ Pendiente |
+| CPM-02 | Temas y reuniones 1:1 | No existe | 19 | 2 | ⏳ Pendiente |
+| CPM-03 | Feedback dado, recibido y solicitado | Parcial: `continuous_feedbacks` y `/performance`, sin solicitud | 19 | 3 | ⏳ Pendiente |
+| CPM-04 | Consulta de CPM desde el formulario | No existe | 19 | 4 | ⏳ Pendiente |
+| DR-01 | Retención por país y entidad legal | No existe | 20 | 1 | ⏳ Pendiente |
+| DR-02 | Vista previa de la purga | No existe | 20 | 2 | ⏳ Pendiente |
+| DR-03 | Aprobación por otra persona | No existe | 20 | 3 | ⏳ Pendiente |
+| DR-04 | Retención legal | No existe | 20 | 2 | ⏳ Pendiente |
+| DR-05 | Registro de datos personales por módulo | No existe | 20 | 4 | ⏳ Pendiente |
+| TT-01 | Perfil y tipos de tiempo | No existe | 21 | 1 | ⏳ Pendiente |
+| TT-02 | Horarios y turnos | No existe | 21 | 1 | ⏳ Pendiente |
+| TT-03 | Calendario de festivos | No existe | 21 | 2 | ⏳ Pendiente |
+| TT-04 | Cuentas de tiempo | No existe | 21 | 2 | ⏳ Pendiente |
+| TT-05 | Vacaciones y ausencias | No existe | 21 | 3 | ⏳ Pendiente |
+| TT-06 | Hoja de tiempo y horas extra | No existe | 21 | 4 | ⏳ Pendiente |
+| TT-07 | Reloj checador por adaptador | No existe | 21 | 5 | ⏳ Pendiente |
+| TT-08 | Reglas laborales de México | No existe | 21 | 6 | ⏳ Pendiente |
+| RC-01 | Plantillas de reclutamiento | No existe | 22 | 1 | ⏳ Pendiente |
+| RC-02 | Aprobación de requisición con FTE | No existe | 22 | 1 | ⏳ Pendiente |
+| RC-03 | Estatus de candidatos | No existe | 22 | 2 | ⏳ Pendiente |
+| RC-04 | Portal de empleo | No existe | 22 | 2 | ⏳ Pendiente |
+| RC-05 | Vacantes internas y referidos | No existe | 22 | 3 | ⏳ Pendiente |
+| RC-06 | Búsqueda de candidatos | No existe | 22 | 3 | ⏳ Pendiente |
+| RC-07 | Agenda y evaluación de entrevistas | No existe | 22 | 4 | ⏳ Pendiente |
+| RC-08 | Oferta e inicio del Onboarding | No existe | 22 | 5 | ⏳ Pendiente |
+| RC-09 | Aviso de privacidad y retención del candidato | No existe | 22 | 5 | ⏳ Pendiente |
+| RC-10 | Portal de agencias | No existe | 22 | 6 | ⏳ Pendiente |
+| LMS-01 | Instancia por tenant y alta automática | Parcial: un solo Moodle para todos los tenants (D5) | 22a | 1 | ⏳ Pendiente |
+| LMS-02 | SSO y suspensión por baja | Parcial: `/lms/launch`; la suspensión está en `lib/jobs/lms-sync.ts`, que nadie llama | 22a | 2 | ⏳ Pendiente |
+| LMS-03 | Perfiles de asignación por regla | No existe | 22a | 3 | ⏳ Pendiente |
+| LMS-04 | Currícula | No existe | 22a | 3 | ⏳ Pendiente |
+| LMS-05 | Cursos obligatorios | No existe | 22a | 4 | ⏳ Pendiente |
+| LMS-06 | Catálogo e inscripción | No existe | 22a | 4 | ⏳ Pendiente |
+| LMS-07 | Historial y sincronización de avances | Parcial: `getEmployeeCompletions()`, que nadie llama | 22a | 5 | ⏳ Pendiente |
+| LMS-08 | Clases con instructor | No existe | 22a | 6 | ⏳ Pendiente |
+| LMS-09 | Certificados con vencimiento | No existe | 22a | 7 | ⏳ Pendiente |
+| LMS-10 | Constancia DC-3 | No existe | 22a | 7 | ⏳ Pendiente |
+| LMS-11 | Cursos generales copiados | No existe | 22a | 8 | ⏳ Pendiente |
+| LMS-12 | Actualización, respaldo y restauración por instancia | No existe | 22a | 8 | ⏳ Pendiente |
+| LMS-13 | Conexiones con los módulos anteriores | No existe | 22a | 9 | ⏳ Pendiente |
+| REP-01 | FTE, headcount y vacantes | Parcial: conteo de activos en `/dashboard` | 22b | 1 | ⏳ Pendiente |
+| REP-02 | Costo laboral | No existe | 22b | 2 | ⏳ Pendiente |
+| REP-03 | Cumplimiento de capacitación | No existe | 22b | 3 | ⏳ Pendiente |
+| INT-01 | Integration Center | No existe | 13 | 1 a 4 | ⏳ Pendiente |
+| LAN-01 | Moodle en producción | No existe | 23 | 2 y 3 y 4 | ⏳ Pendiente |
+| LAN-02 | La 22a en el requisito de entrada | No aplica: es un requisito, ya anotado | 23 | 1 | ✅ Anotado; se comprueba al abrir la 23 |
+| POST-01 | Compensación y bonos | Parcial: `ec_compensation.bonus_target` | Después de la 23 | Por definir | ⏳ Pendiente |
+| POST-02 | Beneficios | No existe | Después de la 23 | Por definir | ⏳ Pendiente |
+| POST-03 | Encuestas y clima, con NOM-035 | No existe | Después de la 23 | Por definir | ⏳ Pendiente |
+| POST-04 | Permisos de trabajo | No existe | Después de la 23 | Por definir | ⏳ Pendiente |
+| POST-05 | Empleo concurrente y asignación internacional | No existe | Después de la 23 | Por definir | ⏳ Pendiente |
 
 ---
 
@@ -1498,6 +2666,15 @@ Lo que entra después de la Fase 23, cuando la plataforma ya está en producció
 | ➕ Cadena de suministro de npm (`npm audit`) | D33 + D17 + D67 (mantenimiento de la Fase 11; decisiones del usuario del 2026-12-23) | Parcial en local (2026-12-23, PR de mantenimiento de la rama `fase11-mant-npm-audit`). Antes, en `main` (`47731c7`): `npm audit` reporta 42 hallazgos (5 críticos, 17 altos y 20 moderados) y `npm audit --omit=dev`, 37. Después: 35 (3 críticos, 13 altos y 19 moderados) y 32. Corregidos, todos con un parche dentro del mismo mayor: `cross-spawn` (7.1.2 y 6.0.10) y `vite` 7.3.8, críticos; `effect` 3.22.6, `node-forge` 1.4.5, `parse5` 8.1.1 y `ws` (6.2.9, 7.5.16 y 8.23.4), altos; `terser` 5.51.4, moderado; los tres avisos propios de `next`, con 15.5.31; y `semver` (6.3.2 y 5.7.3) en 12 de sus 13 copias afectadas (la que queda, la 7.6.3 de `expo-router`, está en el grupo de mobile). Son 35 entradas de `package-lock.json` que cambian de versión en su misma ruta, sin paquetes nuevos, y un `overrides` en el `package.json` raíz: `@prisma/config@6.19.3` usa `effect` 3.22.6, porque esa versión de la CLI de Prisma fija `effect` 3.21.0 exacto. La llave lleva la versión para que deje de aplicar al subir Prisma; entonces se quita. Next 15.5.31 deja de reenviar el `Content-Length` que declaran los route handlers (su `send-response.js` lo descarta, junto con `Content-Encoding` y `Transfer-Encoding`; el de 15.5.28 no): `/api/files`, `/api/brand` y `/login/brand` lo siguen declarando y Next responde sin él. La prueba e2e del tema baja el favicon por `/api/brand` y por `/login/brand` y lo decodifica; ninguna prueba mira ese encabezado en lo que el servidor envía (las pruebas de los handlers lo leen del `Response` que devuelve el handler, antes de Next). Quedan 35 hallazgos: su corrección exige una versión mayor o todavía no existe. Mientras se cumpla la condición de su grupo, esto es lo que hace el código con aviso: las herramientas de Expo no corren en el CI ni al construir las imágenes (la condición de mobile no cubre el `expo start` de una máquina de desarrollo); la cadena de correos corre en el worker y en las pruebas del worker y de `packages/email`, y analiza solo el HTML que genera nuestro JSX, no HTML escrito fuera del repositorio; `postcss` corre dentro de `next build`; la CLI de Prisma corre en el CI (`prisma generate`, `prisma db pull`) y en la etapa de build de la imagen del web (`prisma generate`), y no queda en las imágenes de producción; y Vitest corre en el CI sin abrir un servidor. En los correos, el texto de un tenant (el cuerpo de una notificación, de hasta 5000 caracteres por el contrato del correo) entra al JSX como texto que React escapa: el tenant decide cuántos párrafos y saltos de línea hay, no las etiquetas ni su anidamiento. Los grupos y sus condiciones (decisiones del usuario del 2026-12-23): (1) Mobile, Expo 52, 22 hallazgos (`tar`, crítico; `@expo/cli`, `@xmldom/xmldom`, `cacache` e `image-size`, altos; 17 moderados; además, la copia de `postcss` de `@expo/metro-config`, que `npm audit` cuenta una sola vez, en el grupo 3): solo se corrigen con Expo 58. Se resuelven al retomar mobile y, a más tardar, antes de la Fase 23; en ese momento se decide también si `apps/mobile` sale del workspace de npm. Condición: el CI no ejecuta `expo`, `eas` ni `metro` ni construye `apps/mobile`. (2) Cadena de correos, 5 altos (`@react-email/components`, `@react-email/render`, `html-to-text`, `htmlparser2` 8.0.2 y `domutils` 3.2.2): los avisos son de `domutils` hasta 4.0.2, `htmlparser2` 8 pide `domutils` ^3 y `npm audit` no ofrece corrección para la cadena. Se resuelve antes del PR 8 (Manage Home Page) de la Fase 11. Condición dura: ningún código que procese HTML de usuarios o tenants puede usar `htmlparser2` ni `domutils` menores a 4.1. Hoy solo `packages/email` llega a ellos, en el worker, con una sola llamada que llega al parser (`render(element, { plainText: true })`) sobre el HTML que genera nuestro propio JSX. (3) `postcss` 8.4.31 dentro de `next`, 2 hallazgos: `postcss`, alto (y `next` sigue en la lista por él, moderado): Next lo fija exacto, npm 10 no aplica `overrides` a un paquete instalado bajo `apps/web/node_modules`, y mover `next` a la raíz rompe el typecheck por el `@types/react` 18 de mobile. Se resuelve al subir `next` en un PR propio, cuando Next publique la corrección; a más tardar en la Fase 23. Next lo corre sobre nuestro CSS y el que este importa de paquetes (`tailwindcss`), y ningún código nuestro lo llama (`apps/web/postcss.config.mjs` nombra el plugin que Next le carga, `@tailwindcss/postcss`); este grupo no tiene prueba propia. (4) Prisma, 3 altos (`prisma`, `@prisma/config` y `deepmerge-ts` 7.1.5; el aviso es de `deepmerge-ts` anterior a 8). Decisión del usuario: se resuelve al migrar a Prisma 7 en un PR propio; a más tardar en la Fase 23. `npm audit` ofrece hoy `prisma` 8.0.1 y da por afectado hasta 7.10.0, así que la versión de destino se confirma en ese PR. Condición: la CLI de Prisma no entra en las imágenes de producción. (5) Vitest, 2 críticos y 1 moderado (`vitest` 3.2.7, `tinypool` 1.1.1 y `@vitest/mocker`; `npm audit` ofrece `vitest` 5.1.2): se resuelve con Vitest 5 en el PR 12 de la Fase 11. Mientras tanto, prohibido correr vitest con `--ui`, `--api` o modo navegador en CI. Cuatro condiciones tienen prueba en `npm-audit-open-findings.test.ts` (job `app`), que falla: si un workflow, una acción, un archivo de `scripts/`, un Dockerfile de `apps/`, `packages/`, `scripts/` o `load/` (un archivo cuyo nombre empieza por `Dockerfile` o lleva `.Dockerfile`) o el `docker-compose.yml` nombra `expo`, `eas`, `metro`, `react-native`, `apps/mobile`, `@scaliahr/mobile` o `dev:mobile` fuera de un comentario; si un comando de CI, un archivo de `scripts/`, uno de esos Dockerfiles o el `docker-compose.yml` le da a turbo una tarea que `apps/mobile` tiene, directo, a través de `npm run` o por un `dependsOn` de `turbo.json`; o si aparece un script de npm que llegue a `apps/mobile` además de `dev`, `lint` y `dev:mobile` de la raíz, que el CI no ejecuta y la prueba fija por nombre; si un archivo de `apps/`, `packages/`, `scripts/` o `load/` fuera de `packages/email` y de la propia prueba (de cualquier tipo: código, shell, `package.json`, Dockerfile), un workflow, una acción, el `package.json` de la raíz o el `docker-compose.yml` nombra entre comillas (en un import, en un `require` o en cualquier otro texto) `htmlparser2`, `domutils`, `html-to-text`, `@selderee/plugin-htmlparser2` o `@react-email/*`, si `packages/email` (sin contar sus propias pruebas) convierte a texto algo más que el HTML de su propio JSX (una segunda llamada con `plainText`, `toPlainText`, `dangerouslySetInnerHTML`, los componentes `Markdown`, `Font` o `Tailwind` de `@react-email`, que escriben como HTML lo que reciben, o un import directo del parser), si reexporta `@react-email/*`, si otro archivo de `packages/email` que no sea `render.tsx` (tampoco cuentan aquí sus pruebas) nombra `@react-email/*` entre comillas fuera de un import estático de nombres que no sean `render`, `toPlainText`, `pretty` ni `Markdown` o si `render.tsx` tiene otra línea que empiece por `export` además de la firma de `renderEmail`, escrita tal como está hoy (las que empiezan por `export type` o `export interface` no cuentan), o si el lockfile le da a la cadena otro dependiente; si la CLI de Prisma entra en las dependencias de producción del worker, o si el `overrides` de `effect` cambia o el lockfile trae un `effect` que no sea el 3.22.6; y si un comando de CI, un script de npm, un archivo de `scripts/` o una configuración de vitest enciende `--ui`, `--api` o el modo navegador, también a través de `npm test -- --ui` o de turbo. Un nombre de script o una tarea de turbo que escriba una expresión de GitHub (`npm run ${{ matrix.script }}`), y una palabra de un comando de vitest del CI con una expresión antes de cualquier `=` (`npx vitest run ${{ matrix.flags }}`, `--${{ matrix.flag }}`; no el valor de `--shard=${{ matrix.shard }}/4`), cuentan como si fueran los prohibidos. También falla un comando de vitest (directo, por un script de npm o por turbo) que nombre con `--config`, o con `-c` y un archivo `.js` o `.ts`, algo que no sea el nombre o el final de la ruta de una de las configuraciones que la prueba lee (el nombre solo vale desde cualquier carpeta; las configuraciones se buscan en `apps/`, `packages/`, `scripts/` y `load/`). El paso «No Prisma CLI in the web or worker image» del job `images` busca `prisma`, `@prisma/config`, `effect` y `deepmerge-ts` dentro de las dos imágenes construidas, antes de que salgan del job; la misma prueba fija el texto completo de ese paso y falla si el job o alguno de sus pasos lleva `if` o `continue-on-error`, o si el paso corre con otro `shell`. Límites de estas pruebas, que leen texto (son los que las revisiones encontraron; la lista no es completa): no ven un nombre de tarea, de script o de herramienta ni una bandera guardados en una variable de shell (`npx vitest run $FLAGS`, `npx $TOOL start`), un comando entero, su primera palabra o el verbo de npm que escriba una expresión de GitHub (`run: ${{ matrix.command }}`, `npm ${{ matrix.verb }} lint`), un nombre de paquete armado por partes (`"html" + "parser2"`), una opción de vitest guardada en un archivo que una configuración importa, `yarn` o `pnpm`, un cambio de carpeta que no sea un `cd` escrito antes del comando en el mismo texto (`pushd`, una función de shell), una opción de npm con valor fuera de las que la prueba conoce (`npm --omit dev run lint`), un comando que un script de JavaScript arma con variables (una lista de argumentos escrita solo con cadenas sí se lee), un texto entre comillas que sigue en otra línea y lleva ahí la bandera, un comando escrito como destino de una redirección (`bash <<<"npm run lint"`), en JavaScript un comando repartido entre campos de un objeto (`{ cmd: "npm", args: ["run", "lint"] }`), lo que sigue a ` //` dentro de una cadena o lo que queda entre ` /* ` y ` */` o un `/*palabra*/` dentro de una cadena, un comentario de bloque de varias palabras pegado a alguna de sus marcas entre los argumentos (`["run", /*the lint*/ "lint"]`, `/* the lint*/`), un `export` de `render.tsx` que no empiece la línea, un comando de Expo, de turbo o de vitest escrito en un archivo de código de `apps/` o `packages/` (una prueba que lance `npx vitest run --ui`: esas comprobaciones leen los workflows, las acciones, `scripts/`, los `package.json`, los Dockerfiles y el compose; la de los paquetes de correo sí lee todos los archivos), un archivo fuera de `apps/`, `packages/`, `scripts/` y `load/` o dentro de una carpeta llamada `node_modules`, `dist`, `.next`, `.turbo`, `.expo`, `coverage`, `test-results` o `playwright-report`, ni de dónde vienen los textos que muestra el JSX de los correos (React escapa los que entran como texto o como atributo), ni un `dangerouslySetInnerHTML` o un nombre de etiqueta que le llegue a un elemento desde los datos. Nota del 2026-12-29 (clasificación de `main` en `80e5e76`, antes del PR de la rama `deps-audit-control`): `npm audit` reporta 36 hallazgos (3 críticos, 14 altos y 19 moderados) y `npm audit --omit=dev`, 33. Los 35 de arriba siguen igual, en sus cinco grupos y con sus fases. El hallazgo nuevo es `node-forge` 1.4.5, alto, del grupo de mobile: el 2026-12-27 se publicaron avisos que alcanzan a la 1.4.5 (entre ellos GHSA-9qhm-wq3j-j774 y GHSA-q5xr-2c22-5qfr), la versión que este mismo mantenimiento había fijado el 2026-12-23. Motivo por el que no es explotable en producción: solo lo usan `@expo/cli`, `@expo/code-signing-certificates` y `selfsigned` (de `@react-native/dev-middleware`), para la firma de iOS y el certificado del servidor de desarrollo; no está en la imagen del web ni en la del worker y ninguna validación de TLS de producción pasa por él. Se corrige sin salto mayor, solo en el lockfile, con la 1.5.0 (decisión del usuario del 2026-12-29). Después del PR de la rama `deps-audit-control` (2026-12-29): `node-forge` 1.5.0 en el lockfile (una entrada cambia de versión, sin paquetes nuevos ni scripts de instalación) y `npm audit` vuelve a 35 hallazgos (3 críticos, 13 altos y 19 moderados; 32 con `--omit=dev`). Desde ese PR, el control de D33 (nota del 2026-12-29) compara `npm audit` con `.github/npm-audit-accepted.json`, que lleva esos 35 con sus avisos, su grupo, su motivo, su fase y una fecha de revisión (2027-03-29 para todos, a tres meses de la nota); corre en los PR que cambian un `package.json` o el lockfile y cada lunes en `main`, y una corrida semanal fallida abre un issue o comenta el que esté abierto. El grupo del `postcss` dentro de `next` ya tiene su prueba en `npm-audit-open-findings.test.ts`: ningún código fuera de las pruebas importa `postcss`, `apps/web/postcss.config.mjs` es la única configuración y carga solo el plugin de tailwind, y las copias con aviso son las que fijan `next` y `@expo/metro-config`. Cada entrada guarda además la severidad con la que se aceptó, y el control falla si `npm audit` sube la del paquete. El motivo del grupo de Vitest quedó escrito por aviso: los de `tinypool` exigen que el proceso de Vitest ya tenga contaminado `Object.prototype`, y ese proceso solo corre el código del repositorio, sus pruebas y sus dependencias; los de `vitest` y `@vitest/mocker` necesitan su servidor, que no se abre. No cubierto: el control acepta un paquete de la lista donde sea que el lockfile lo instale (si el web empezara a depender de uno aceptado para mobile, pasaría), confía en la respuesta del registro, no cierra el issue cuando la corrida vuelve a verde, y esa prueba lee nombres entre comillas, así que no ve un `postcss` importado con el nombre armado en partes. |
 | ➕ Objetos nuevos de `public` sin privilegios por defecto (interruptor «Automatically expose new tables» del proyecto Supabase) | 11 (D77, mantenimiento; decisiones del usuario del 2026-12-24) + D7 + D8 + D25 + D46 + D47 + D66 | Cumple en local (2026-12-24, PR de mantenimiento). La migración `20270110000100_d77_new_objects_without_privileges.sql` quita de los privilegios por defecto de `postgres` en `public` todo lo que daban a anon, authenticated y `service_role` sobre tablas, secuencias y funciones nuevas, y quita a PUBLIC el EXECUTE de las funciones nuevas en cualquier schema. No cambia ningún GRANT existente ni la lista por columna de `users`. `default-privileges.test.ts` lo prueba contra la base local: objetos recién creados sin privilegios, `pg_default_acl` fijado entrada por entrada, ninguna relación, función ni tipo de `public` con otro dueño que `postgres`, los hooks solo para `supabase_auth_admin` y controles negativos. Sin entradas nuevas en la allowlist del schema diff (D8). Pendiente: que DB Dev Sync la aplique en dev (pide «Approve and deploy») y el paso del dashboard (RUNBOOK 14.7): interruptor apagado y 0 de N tablas expuestas. Pendiente para la Fase 23: los privilegios por defecto de `supabase_admin`, que una migración no puede cambiar. Agregado el 2026-12-24: la regla de D77 ya está en `CLAUDE.md`, sección «Reglas de seguridad y esquema» (cuatro viñetas con las reglas de D77 que tocan las migraciones y el interruptor; las seis reglas completas siguen en D77). |
 | ➕ Entorno para revisar la app (Codespaces) sin puertos públicos, sin secretos en el repo y sin relajar la app | 11 (D78, mantenimiento; decisiones del usuario del 2026-12-26) + D21 + D26 + D33 + D44 | Parcial en local (2026-12-26, PR de Codespaces): falta la prueba del usuario en un Codespace real. El escritorio sale solo por el puerto 6080, privado, que pide la sesión de GitHub; el escritorio no pide contraseña y el repositorio no trae ninguna. La imagen base y las tres features van fijadas por versión y digest, y Compose y buildx por versión y checksum. `serverActions.allowedOrigins` sigue sin usarse, y la CSP, las cookies y las revisiones de origen no cambian. `codespace-abrir.test.ts` falla si aparece una versión flotante, otro puerto, una visibilidad pública, una contraseña o un arranque automático de la pila. El dev container se construyó con `@devcontainers/cli` y en su Chromium se probó entrar como empleada, cerrar sesión, entrar como admin con TOTP y abrir «Tema». |
+| ➕ FTE y ocupación de posiciones sin asignaciones simultáneas que excedan el cupo | 14a (D79, EC-01 y EC-02) + D22 + D47 + D66 | ⏳ Pendiente. La asignación bloqueará la fila de la posición y validará en la misma transacción, con una prueba de dos asignaciones simultáneas contra la base local. El aviso de exceso no dirá quién ocupa la posición, y la llave foránea de la posición incluirá el tenant. |
+| ➕ Importación de XML sin entidades externas ni contenido activo (XXE) | 16 (D80, PM-02 y PM-13) + D28 + D31 | ⏳ Pendiente. Se rechazarán los DTD y las entidades externas, con límite de tamaño y profundidad, zod después de leer, todo o nada con errores por línea, permiso propio, AAL2, rate limiter y bitácora. Las pruebas usarán solo XML ficticios. |
+| ➕ Aislamiento de Moodle: una instancia por tenant | 22a (D81, LMS-01, LMS-02 y LMS-12) + 23 (LAN-01) + D21 + D23 | ⏳ Pendiente. Al 2026-12-30 hay un solo Moodle con un solo token para todos los tenants, y `createUser()` pone una contraseña predecible. Cada tenant tendrá su contenedor, base, archivos, subdominio y token cifrado; con dos tenants se probará que la sesión, el enlace y el token de uno no funcionan en el otro. |
+| ➕ Proxy: actuar en nombre de otra persona, con permiso, vigencia y bitácora de ambas | 11 (PLT-01, PR 11b) + D47 + D59 + D63 | ⏳ Pendiente. Quien actúa no aprobará lo propio ni verá datos sensibles que no puede ver con su propio permiso, y cada acción guardará a las dos personas. |
+| ➕ Anonimato de los evaluadores de 360 | 17 (MR-03 y MR-04) + D47 + D55 | ⏳ Pendiente. Una categoría con menos respuestas que su umbral no se mostrará ni se podrá deducir de los totales, probado con SQL directo y con la Data API. |
+| ➕ Retención y purga con aprobación de otra persona y retención legal | 20 (DR-01 a DR-05) + D10 + D47 | ⏳ Pendiente. Plazos por país y entidad legal, vista previa limitada por la población de RBP, aprobación por una persona distinta de quien la pide y retención legal que frena la purga. Los plazos se validan al abrir la fase. |
+| ➕ LFPDPPP: privacidad y retención de los datos del candidato | 22 (RC-04, RC-09) + 20 (DR-01, DR-05) | ⏳ Pendiente. Aviso de privacidad antes de enviar la solicitud, plazo de retención para quien no se contrata y registro de sus datos en DRTM. El texto del aviso se valida con asesoría legal. |
+| ➕ Acceso mínimo de trabajadores externos y agencias | 14a (EC-14) + 22 (RC-10) + D13 + D47 | ⏳ Pendiente. El acceso de un externo terminará con su vigencia; una agencia, con MFA, verá solo sus vacantes asignadas y los candidatos que envió. Se probará que el token de ninguno abre datos de empleados, porque hay políticas que solo revisan el tenant. |
+| ➕ Salida de datos por Integration Center (campos permitidos, SSRF y credenciales) | 13 (INT-01) + D47 + D55 | ⏳ Pendiente. Solo saldrán los campos que permiten RBP y «Ver dato sensible», hacia destinos autorizados por el tenant y nunca a direcciones internas; las credenciales irán cifradas y no se mostrarán después de guardarse. Sin SQL ni scripts libres. |
 
 ---
 

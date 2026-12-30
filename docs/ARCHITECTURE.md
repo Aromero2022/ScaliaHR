@@ -148,6 +148,11 @@ redirects via `auth_userkey_request_login_url`.
 - Server-only files (moodle-client, provision-tenant, lms-sync) are allowlisted.
 - Moodle Docker service binds only to `127.0.0.1`.
 
+**Update (2026-12-30, proposed):** D81 gives each tenant its own Moodle
+instance, with its own token, and replaces the category and cohort per tenant
+of «Tenant Isolation» and the single `MOODLE_WS_TOKEN`. It is built in Phase
+22a; until then this decision describes what exists.
+
 ---
 
 ## D6 — S1 Security Hardening
@@ -22880,6 +22885,10 @@ or its mark. A missing manager, or a vacant parent position, shows as such.
      chart of people (point 4).
    - 14b: Onboarding and Offboarding.
 
+**Update (2026-12-30, proposed):** D79 stops capturing `positions.is_vacant`,
+cited above as something to build on, and calculates the occupancy on a date.
+A vacant parent position (point 1) is one whose calculated occupancy is vacant.
+
 ## D75 — Stored Files: One Private Bucket, One Row per Object, Bytes Only Through the Server (the StorageAdapter)
 
 **Status:** proposed (2026-12-18) in Phase 11 PR 7a, the first pull request
@@ -23734,6 +23743,264 @@ takes about 16 GB. By decision of the user, the Codespace is stopped at every
 pause and deleted when the review of the PR ends, with a Codespaces budget of
 0, so GitHub blocks instead of charging, and automatic deletion after 7 days.
 
+
+## D79 — Positions and FTE: Planned on the Position, Actual on the Job Record, Occupancy Calculated (Proposed)
+
+**Status:** ➕ proposed (2026-12-30), the user's decision of 2026-12-30, in a
+pull request with documentation only (no migration, no code). Nothing here is
+built: it goes to Phase 14a (EC-01 and EC-02 in the ROADMAP). The names of
+tables and columns are proposals; the phase confirms them when it opens.
+
+**Findings verified in main (95ffdbb, 2026-12-30).**
+
+- `positions.fte` exists (`double precision`, `20261021234500`) and no screen
+  shows or captures it. `positions` has no effective dates and no screen to
+  create or edit a position.
+- `positions.is_vacant` is stored and only the seeds write it: neither the app
+  nor a trigger updates it, and the org chart reads it.
+- `ec_job_information` has no FTE and no hours.
+- The position of a person is kept in `users.position_id` and in
+  `ec_job_information.position_id` (and in the legacy `job_informations`). A
+  job change writes only `ec_job_information`, and nothing carries it to
+  `users`. The employee list, the org chart, the skills hub and
+  `lib/auth/current-user.ts` read `users.position_id`, so they can show a
+  position that is no longer in force.
+- `ec_job_information.position_id` references `positions(id)` alone, without
+  the tenant.
+
+**Decision (the user's).**
+
+1. **Two figures.** The planned FTE belongs to the position; the actual FTE
+   belongs to the job information. Both are `numeric` and effective-dated.
+2. **FTE = weekly hours / standard hours.** The standard hours come from the
+   position, the job classification, the location or the legal entity, in that
+   order: the first one with a value. With none, the FTE is not calculated and
+   the screen says so; it is never assumed to be 1.
+3. **One or several incumbents**, by the position's own setting.
+4. **Occupancy on a date** is vacant, partial, full or exceeded. It is
+   calculated; `is_vacant` stops being captured.
+5. **Over capacity:** warn or block, per tenant. The default is to warn.
+6. **Concurrency:** the assignment locks the position's row and validates in the
+   same transaction, with a test of two simultaneous assignments against the
+   local database.
+7. **One source:** the job record in force. `users.position_id` is retired with
+   expand/contract (D22).
+8. **FTE and headcount are never mixed.** Licenses count people (D12, D64), not
+   FTE.
+
+**How it fits the decisions in force (proposed).**
+
+- **Effective dates.** `positions` keeps its identity: it is the row that is
+  locked and the one the foreign keys point to. What changes over time goes to
+  a child table, `position_records` (`start_date`, exclusive `end_date`,
+  `planned_fte numeric`, `standard_weekly_hours numeric`, `max_incumbents`).
+  D22 does not allow changing the type of `positions.fte` in place.
+- **The FTE of a job record** is derived, never typed: the record keeps
+  `weekly_hours`, the standard hours that were used and the resulting `fte`.
+  Freezing the standard keeps history true: changing a location's standard
+  hours later does not rewrite past records.
+- **Future and retroactive changes.** A record ends where the next one starts,
+  so capacity is validated at every point of `[start, end)` where the occupancy
+  or the planned FTE changes, not only on the start date.
+- **Where it validates.** In a trigger of `ec_job_information`, so that no
+  write path skips it (D73). Lock order: the person's advisory lock that exists
+  today, then the position rows ordered by id, before the insert. Lowering the
+  planned FTE or the maximum of incumbents takes the same lock.
+- **Changes that wait for approval (D66).** Validated when sent and again when
+  applied. A pending change does not reserve room (open question 1), and being
+  over capacity needs its own outcome, not the generic «invalid».
+- **What the writer sees.** The writer may not be allowed to read every
+  incumbent (D47). The sum runs in a SECURITY DEFINER function limited to the
+  tenant that returns only the state: never names, nor dates of other people's
+  future changes. It takes the tenant from the session, asks for an RBP key
+  (also for future dates) and fixes its `search_path`.
+- **Retiring `users.position_id` (D22).** Expand: a function that returns the
+  position in force. Migrate: its four readers. Contract: a later release.
+  Reading through RLS may hide a position that the directory shows today, so
+  the function returns only its id and title, under D47. No double write: a
+  future-dated change would need a daily job. `is_vacant` is retired the same
+  way; its reader is the org chart.
+- **Tenant in the foreign key.** `ec_job_information (tenant_id, position_id)`
+  references `positions (tenant_id, id)`, so a record never points to another
+  tenant's position.
+- **Module.** With `is_pos_mgmt_active` off, capacity is not validated.
+- **Fields.** The new fields enter the registry and the field permissions (D66,
+  D73) with their explicit GRANTs (D77).
+
+**Open questions for the user (Phase 14a).**
+
+1. Does a pending change, or an offer, reserve room in the position?
+   Recommended: no. RC-02 of Phase 22 depends on the answer.
+2. Does a person on leave still occupy the position, and does their substitute
+   count as over capacity?
+3. Is the limit by FTE, by people or by both?
+
+## D80 — Template Engine: the Database Holds the Structure, the XML Is Generated (Proposed)
+
+**Status:** ➕ proposed (2026-12-30), the user's decision of 2026-12-30, in a
+pull request with documentation only. Built in Phase 16 (PM-01, PM-02 and
+PM-13); Phases 17, 18b and 22 use it. Today there are no template tables:
+PMGM has only `performance_goals` and `continuous_feedbacks`.
+
+**Decision (the user's).**
+
+1. **Types:** performance form, goal plan, 360, development plan, requisition,
+   candidate profile, application and offer.
+2. **The database holds the structure;** the XML is generated from it. The XML
+   is never the source of truth.
+3. **States:** draft, published and retired. What was launched keeps its version
+   (Principle 6). There is a preview by role and step.
+4. **Own XML,** with a schema of this product, to import, export and edit in
+   advanced mode. SAP's DTDs are never copied to the repository.
+5. **Safe import:** DTDs and external entities are rejected; size and depth are
+   limited; zod validates after parsing; it is all or nothing, with errors by
+   line. It has its own permission, AAL2, the rate limiter and the audit log.
+6. **SuccessFactors converter:** its result enters as a draft, with a report of
+   what was converted, what needs review and what is not supported. Tests use
+   only made-up XML, never a real company's.
+
+**How it fits the decisions in force (proposed).**
+
+- **Not on `mdf_config_versions` (D66).** That table publishes one version per
+  object, and a tenant needs several templates per type. The pattern is copied
+  (draft, immutable published version, publication by a guarded function), not
+  the table: `form_templates` (type and code), `form_template_versions`,
+  `form_template_sections`, `form_template_fields`, `form_template_permissions`
+  (by role and step), their labels in several languages (D76) and
+  `form_template_imports` (origin, SHA-256 of the file and report).
+- **Launched means fixed.** What is launched points to the version, not to the
+  template. Retiring a template prevents new launches and changes nothing
+  already launched.
+- **Route map and workflow are different things.** The route map says the
+  stages of a form and who acts in each. A workflow (D59) approves a change. A
+  template names a workflow by its code only where something is approved.
+- **Transport (D58).** The transport package remains the way to move
+  configuration between environments, with its own authorization. An XML
+  import works inside one tenant and always enters as a draft.
+- **Modules.** Each type belongs to the module that uses it. The engine does not
+  ask for `pmgm`, or Recruiting would depend on Performance.
+- **Principle 3.** The goal plan and the development plan are two types, and
+  never one with a mark.
+- **Security of what is imported.** Conditions and calculations use a closed
+  list of operators; imported text is never evaluated. Labels are plain text.
+  An XML grants no RBP permission, and a role it names that does not exist is
+  an error. The errors by line give the line and the rule, without repeating
+  the value. Exporting also asks for the permission and is audited.
+- **One reader.** The converter uses the same safe reader and the same limits as
+  the own XML, and resolves neither XInclude nor external schemas. Imported
+  field permissions only restrict: they never widen RBP or «Ver dato
+  sensible». The converter's report does not copy values.
+
+**Open questions for the user (Phase 16).**
+
+1. Sections and fields in tables, or a JSON document validated with zod?
+   Recommended: tables.
+2. Who publishes: one key per module, or a single key for every template?
+3. Does retiring a template stop the launches already scheduled with it?
+
+## D81 — LMS: One Independent Moodle per Tenant (Proposed)
+
+**Status:** ➕ proposed (2026-12-30), the user's decision of 2026-12-30, in a
+pull request with documentation only. Built in Phase 22a, the last module.
+It replaces the category and cohort per tenant of D5, which stays as the
+record of what exists until then.
+
+**Findings verified in main (95ffdbb, 2026-12-30).**
+
+- One `MOODLE_BASE_URL` and one `MOODLE_WS_TOKEN` for every tenant
+  (`lib/lms/moodle-client.ts`).
+- `lms_tenant_map` holds a category and a cohort per tenant, but nothing calls
+  `provisionTenantLms()`, and the app has no INSERT or UPDATE on it.
+- `createUser()` sends a predictable password, and `/lms/launch` does call it.
+  It is fixed at the latest in Phase 22a (LMS-02).
+- `syncLmsUsers()` is called only from tests.
+- `/lms/launch` takes the person's name from `user_metadata`, which the person
+  can edit.
+- `scripts/moodle-bootstrap.sh` prints the administrator's password and the
+  token, and downloads the `latest` version of `auth_userkey`. The compose file
+  has a default password for Moodle's database.
+
+**Decision (the user's).**
+
+1. **One instance per tenant** with LMS active: its own container, database with
+   its own user, files, subdomain and token. Tenants share nothing but the
+   image and the server.
+2. **One image,** with a fixed version and a base configuration.
+3. **A registry** tenant → instance: address, version and state. The token is
+   stored encrypted and is read only on the server.
+4. **Automatic creation** when LMS is activated: idempotent, with retries and
+   the audit log. The web does not control Docker: a separate process does, with
+   the minimum of permissions.
+5. **Deactivating suspends** the instance; it never deletes it. Deletion is a
+   separate step with an export, a confirmation and a retention period.
+6. **SSO** with a temporary link (`auth_userkey`), always to the instance of the
+   session's tenant. The predictable password of `createUser()` is fixed.
+7. **Who owns what.** ScaliaHR: assignments, curricula, due dates and history.
+   Moodle: content and progress. A termination suspends the account.
+8. **The sync** checks `module_enabled(tenant, 'lms')`.
+9. **Updates by batches:** a backup, one test instance and then the rest, with a
+   way back to the previous version.
+10. **A test with two tenants:** the session, the link and the token of one do
+    not work in the other, and they share no database, files or internal
+    network.
+11. **Memory, CPU and disk** per instance are measured in local.
+12. **Local Docker until Phase 23.**
+13. **Learning contract** for the modules before Phase 22a: each one defines
+    which LMS datum it will use (course, assignment, progress or certificate),
+    without empty tables or screens. What depends on LMS stays hidden with
+    `module_enabled(tenant, 'lms')`. No module needs LMS to work.
+
+**How it fits the decisions in force (proposed).**
+
+- **What remains of D5:** SSO with `auth_userkey`, the username equal to the
+  Supabase UUID, `server-only` and `lms_user_map`. `lms_tenant_map` is retired
+  with expand/contract (D22).
+- **Tables:** `lms_instances` (address, version, state, suspension and purge
+  dates), `lms_instance_secrets` (encrypted token and version of the key) and
+  `lms_instance_operations` (operation, idempotency key, attempts and error
+  code). ENABLE + FORCE RLS and explicit GRANTs (D77); `authenticated` has no
+  access to the secrets.
+- **The token's encryption:** authenticated encryption on the server, bound to
+  the tenant, with the key outside the database and a key version to rotate it.
+- **The provisioner** is neither the web nor today's worker (D17). It has its
+  own database role and queue and accepts only a closed list of operations by
+  tenant id: never a command, an image or a path. The Docker socket is
+  equivalent to root on the host, so it is not mounted as it is: rootless, or a
+  proxy with a closed list. It has no public port.
+- **What a tenant can do inside its Moodle.** Nobody of the tenant is a site
+  administrator or installs plugins. The token belongs to a service account
+  with a closed list of functions. The passwords of the administrator and the
+  database are random per instance, with no default and never printed.
+- **What the container can reach.** Not ScaliaHR's database, the provisioner,
+  the Docker socket, the host, the metadata network or another instance.
+- **`module_enabled()`** has EXECUTE only for `prisma_app` today. A sync that
+  runs in the worker needs its explicit GRANT to `worker_app`, and the tenant
+  comes from the registry, never from the job's payload alone. The periodic
+  sync also needs pg-boss scheduling, which D17 left off.
+- **«LMS active»** is the platform's license and the tenant's switch together
+  (D64). Losing either one suspends.
+- **The address** comes only from the registry and is checked against the
+  product's own domain (SSRF). Cookies never go to the parent domain (D21).
+- **The SSO link is a credential:** one use, short life, out of the logs. The
+  launch reads the name from `users` and requires an active person.
+  Termination, suspension and ScaliaHR's sign-out also end the session in
+  Moodle.
+- **Backups (D23).** The tenant's export takes every table with `tenant_id`, so
+  the secrets are excluded and the token is issued again on restore. Moodle's
+  database and files are saved together.
+- **Environments (D58).** A refresh copies neither the instance nor its
+  secrets: TEST never points to the Moodle of PRD.
+- **ARCO and retention (D10, Phase 20)** also reach suspended instances and
+  their backups.
+
+**Open questions for the user (Phase 22a).**
+
+1. Do the TEST and DEV environments of D58 have their own instance? It
+   multiplies the capacity needed.
+2. How long is a suspended instance kept, and who confirms its deletion: the
+   customer, the platform or both?
+3. One PostgreSQL server with a database and a user per tenant, or one server
+   per instance? «Nothing shared but the image and the server» admits both.
 
 ## Known Risk — Effective Records Readable Across Tenants
 
