@@ -23812,7 +23812,8 @@ tables and columns are proposals; the phase confirms them when it opens.
 - **What the writer sees.** The writer may not be allowed to read every
   incumbent (D47). The sum runs in a SECURITY DEFINER function limited to the
   tenant that returns only the state: never names, nor dates of other people's
-  future changes.
+  future changes. It takes the tenant from the session, asks for an RBP key
+  (also for future dates) and fixes its `search_path`.
 - **Retiring `users.position_id` (D22).** Expand: a function that returns the
   position in force. Migrate: its four readers. Contract: a later release.
   Reading through RLS may hide a position that the directory shows today, so
@@ -23885,6 +23886,10 @@ PMGM has only `performance_goals` and `continuous_feedbacks`.
   An XML grants no RBP permission, and a role it names that does not exist is
   an error. The errors by line give the line and the rule, without repeating
   the value. Exporting also asks for the permission and is audited.
+- **One reader.** The converter uses the same safe reader and the same limits as
+  the own XML, and resolves neither XInclude nor external schemas. Imported
+  field permissions only restrict: they never widen RBP or «Ver dato
+  sensible». The converter's report does not copy values.
 
 **Open questions for the user (Phase 16).**
 
@@ -23906,8 +23911,8 @@ record of what exists until then.
   (`lib/lms/moodle-client.ts`).
 - `lms_tenant_map` holds a category and a cohort per tenant, but nothing calls
   `provisionTenantLms()`, and the app has no INSERT or UPDATE on it.
-- `createUser()` sends `Scalia_${Date.now()}!` as the password: it can be
-  deduced from the time the account was created.
+- `createUser()` sends a predictable password, and `/lms/launch` does call it.
+  It is fixed at the latest in Phase 22a (LMS-02).
 - `syncLmsUsers()` is called only from tests.
 - `/lms/launch` takes the person's name from `user_metadata`, which the person
   can edit.
@@ -23962,6 +23967,12 @@ record of what exists until then.
   tenant id: never a command, an image or a path. The Docker socket is
   equivalent to root on the host, so it is not mounted as it is: rootless, or a
   proxy with a closed list. It has no public port.
+- **What a tenant can do inside its Moodle.** Nobody of the tenant is a site
+  administrator or installs plugins. The token belongs to a service account
+  with a closed list of functions. The passwords of the administrator and the
+  database are random per instance, with no default and never printed.
+- **What the container can reach.** Not ScaliaHR's database, the provisioner,
+  the Docker socket, the host, the metadata network or another instance.
 - **`module_enabled()`** has EXECUTE only for `prisma_app` today. A sync that
   runs in the worker needs its explicit GRANT to `worker_app`, and the tenant
   comes from the registry, never from the job's payload alone. The periodic
