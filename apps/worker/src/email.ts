@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { EmailJobSchema, renderEmail, type EmailLogo, type EmailTransport, type TenantBranding } from "@scaliahr/email";
 import { parseObjectKey, StorageError, type ObjectStore } from "@scaliahr/storage";
 import type { PgBoss } from "pg-boss";
+import { JobError, safeCause } from "./job-error.js";
 import { errorFields, log } from "./log.js";
 import { deliverPasswordReset, type AuthEndpoint, type SqlRunner } from "./password-reset.js";
 
@@ -43,7 +44,11 @@ export async function deliverEmail(data: unknown, deps: EmailDeps, retryCount = 
   const tenant = await deps.branding(job.tenantId);
   if (!tenant) return "dropped";
   const email = await renderEmail(job, tenant, { appBaseUrl: deps.appBaseUrl });
-  await deps.transport.send({ from: deps.from, to: job.to, ...email });
+  try {
+    await deps.transport.send({ from: deps.from, to: job.to, ...email });
+  } catch (error) {
+    throw new JobError("smtp.error", { cause: safeCause(error) });
+  }
   return "sent";
 }
 

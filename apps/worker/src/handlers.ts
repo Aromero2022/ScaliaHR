@@ -4,7 +4,8 @@ import type { PgBoss } from "pg-boss";
 import type { WorkerConfig } from "./config.js";
 import { exportTenant, TenantExportJob } from "./backup.js";
 import { brandingFromDb, deliverEmail } from "./email.js";
-import { errorFields, log } from "./log.js";
+import { failedJob } from "./job-error.js";
+import { log } from "./log.js";
 import { handleNotificationJob, localPushAdapter, type PushAdapter } from "./notifications.js";
 import { QUEUES } from "./queues.js";
 import { deliverResetLink, ResetLinkJobSchema } from "./reset-link.js";
@@ -34,13 +35,15 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
   await boss.work(QUEUES.email, { includeMetadata: true }, async (jobs) => {
     for (const job of jobs) {
       // Log the outcome only: the payload carries addresses and links.
-      const tenantId = EmailJobSchema.safeParse(job.data).data?.tenantId;
+      const parsed = EmailJobSchema.safeParse(job.data).data;
+      const tenantId = parsed?.tenantId;
       try {
         const outcome = await deliverEmail(job.data, emailDeps, job.retryCount);
         log("info", "job.completed", { queue: QUEUES.email, jobId: job.id, tenantId, outcome });
       } catch (error) {
-        log("error", "job.failed", { queue: QUEUES.email, jobId: job.id, tenantId, error: errorFields(error) });
-        throw error;
+        // Never the error itself: a mail server's reply quotes the address, and pg-boss stores what is thrown.
+        const requestId = parsed?.template === "password_reset_request" ? parsed.requestId : job.id;
+        throw failedJob(error, { queue: QUEUES.email, jobId: job.id, tenantId, requestId });
       }
     }
   });
@@ -72,14 +75,14 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
   // One job per call (default batch size), so the export becomes the job's output. It carries the tenant's files (D75).
   const store = createObjectStore(config.storage);
   await boss.work(QUEUES.tenantExport, async ([job]) => {
-    const { tenantId } = TenantExportJob.parse(job.data);
+    const tenantId = TenantExportJob.safeParse(job.data).data?.tenantId;
     try {
+      const { tenantId } = TenantExportJob.parse(job.data);
       const result = await exportTenant(boss.getDb(), store, tenantId, config.backupDir);
       log("info", "job.completed", { queue: QUEUES.tenantExport, jobId: job.id, tenantId, rows: result.rows, files: result.files });
       return result;
     } catch (error) {
-      log("error", "job.failed", { queue: QUEUES.tenantExport, jobId: job.id, tenantId, error: errorFields(error) });
-      throw error;
+      throw failedJob(error, { queue: QUEUES.tenantExport, jobId: job.id, tenantId });
     }
   });
 
@@ -95,8 +98,7 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
       }
       return result;
     } catch (error) {
-      log("error", "job.failed", { queue: QUEUES.storageSweep, jobId: job.id, error: errorFields(error) });
-      throw error;
+      throw failedJob(error, { queue: QUEUES.storageSweep, jobId: job.id });
     }
   });
 }

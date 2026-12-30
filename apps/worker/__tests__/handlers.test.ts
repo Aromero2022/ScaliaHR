@@ -96,6 +96,34 @@ describe("the email.send handler (D68, PR 6d-2)", () => {
   });
 });
 
+// D20, D27: every handler that fails throws the safe error and logs the same one, with the web's request id if it has it.
+describe("what a failed handler throws and logs", () => {
+  const refused = { to: "ximena@destinataria.test", tenantId: "Ximena Quetzal" };
+
+  it.each([
+    ["email.send", QUEUES.email],
+    ["backup.tenant_export", QUEUES.tenantExport],
+  ])("%s refuses a job that is not valid without quoting it", async (_, queue) => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { work } = await handlers();
+    const error = await work.get(queue)!.handler([{ id: "bad-1", retryCount: 0, data: refused }]).catch((e: unknown) => e as Error);
+    expect(error).toMatchObject({ name: "JobError", code: "data.invalid", requestId: "bad-1" });
+    expect(err).toHaveBeenCalledTimes(1);
+    const line = String(err.mock.calls[0][0]);
+    expect(JSON.parse(line)).toMatchObject({ event: "job.failed", queue, jobId: "bad-1", requestId: "bad-1", code: "data.invalid" });
+    expect(`${line} ${(error as Error).stack}`).not.toMatch(/ximena|quetzal/i);
+  });
+
+  it("a password reset carries the web's request id", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { handler } = await emailHandler();
+    await expect(handler([job(1)])).rejects.toMatchObject({ code: "password_reset.error", requestId: "req-7" });
+    const failed = err.mock.calls.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>).filter((line) => line.event === "job.failed");
+    expect(failed).toEqual([expect.objectContaining({ jobId: "job-1", requestId: "req-7", code: "password_reset.error" })]);
+  });
+});
+
 describe("the account.reset_link handler (D68, PR 6e-2)", () => {
   const linkJob = (retryCount: number, data: unknown = {
     linkId: "10000000-0000-4000-8000-000000000001",

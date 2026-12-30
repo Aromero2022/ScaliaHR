@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import type { ObjectStore } from "@scaliahr/storage";
 import { z } from "zod";
+import { JobError } from "./job-error.js";
 
 // D23 — per-tenant logical export. One gzip file per run:
 //   #manifest\t{format, version, tenantId, schemaVersion, createdAt, tables}
@@ -56,7 +57,7 @@ export async function exportTenant(
   const schemaVersion = (versionRows[0] as { version: string }).version;
 
   const tenant = await db.executeSql("SELECT r FROM public.tenant_export_rows($1, 'tenants') AS r", [tenantId]);
-  if (tenant.rows.length !== 1) throw new Error(`tenant ${tenantId} does not exist`);
+  if (tenant.rows.length !== 1) throw new JobError("export.failed", { message: `tenant ${tenantId} does not exist` });
 
   const dir = path.join(backupDir, "tenants", tenantId);
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -96,9 +97,9 @@ export async function exportTenant(
     // (a purge that ran meanwhile leaves the row purged, and the next attempt skips it).
     for (const file of files) {
       const bytes = await store.getBytes(file.key);
-      if (!bytes) throw new Error(`stored file ${file.id} is missing from storage`);
+      if (!bytes) throw new JobError("export.failed", { message: `stored file ${file.id} is missing from storage` });
       if (bytes.byteLength !== file.byte_size || createHash("sha256").update(bytes).digest("hex") !== file.sha256) {
-        throw new Error(`stored file ${file.id} does not match its size and SHA-256`);
+        throw new JobError("export.failed", { message: `stored file ${file.id} does not match its size and SHA-256` });
       }
       const header = JSON.stringify({ key: file.key, sha256: file.sha256, size: file.byte_size });
       yield `#file\t${header}\t${Buffer.from(bytes).toString("base64")}\n`;
