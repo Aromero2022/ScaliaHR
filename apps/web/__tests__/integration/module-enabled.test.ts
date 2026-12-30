@@ -213,8 +213,17 @@ describe("module_enabled() (D64, PR 3d)", () => {
   });
 
   it("rbp_context() keeps handing the same twelve values, read from the tenant itself", async () => {
-    const { rows } = await app.query<{ ctx: { tenant: Record<string, boolean> } }>("SELECT public.rbp_context($1, $2) AS ctx", [a.id, a.admin.userId]);
-    for (const m of TENANT_MODULES) expect(rows[0].ctx.tenant[`is_${m}_active`], m).toBe(await enabled(db, a.id, m));
+    const switchable = TENANT_MODULES.filter((m) => m !== "ec");
+    // One on at a time (EC cannot be off here): two modules swapped would not match.
+    for (const only of switchable) {
+      await setModules(db, a.id, Object.fromEntries(switchable.map((m) => [m, m === only])));
+      const { rows } = await app.query<{ ctx: { tenant: Record<string, boolean> } }>("SELECT public.rbp_context($1, $2) AS ctx", [a.id, a.admin.userId]);
+      for (const m of TENANT_MODULES) {
+        expect(rows[0].ctx.tenant[`is_${m}_active`], `${m} with only ${only} on`).toBe(m === only || m === "ec");
+        expect(await enabled(db, a.id, m), `${m} with only ${only} on`).toBe(m === only || m === "ec");
+      }
+    }
+    await setModules(db, a.id, Object.fromEntries(switchable.map((m) => [m, true])));
   });
 });
 
