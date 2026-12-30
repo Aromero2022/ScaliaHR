@@ -1,0 +1,12 @@
+Acme Corp
+
+
+A TEMPORARY PASSWORD WAS CHANGED
+
+A new password was set on the account of Rosa Pérez (employee number EMP-030) in Acme Corp, with the temporary password that Human Resources created.
+
+You get this notice because you administer Acme Corp in ScaliaHR. If you do not recognize this change, check the audit log.
+
+----------------------------------------
+
+Sent by ScaliaHR on behalf of Acme Corp. If you were not expecting this email, you can ignore it.

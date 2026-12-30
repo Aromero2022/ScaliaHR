@@ -77,7 +77,7 @@ export function Section(props: { style: Style; children: ReactNode }) {
   return <Table style={props.style}>{props.children}</Table>;
 }
 
-/** A paragraph. Its style names each margin as well as the shorthand: some clients read only one of the two. */
+/** A paragraph; its margins come in the style. */
 export function Text(props: { style: Style; children: ReactNode }) {
   return <p style={{ fontSize: 14, lineHeight: "24px", ...props.style }}>{props.children}</p>;
 }

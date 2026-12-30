@@ -1,0 +1,18 @@
+Acme Corp
+
+
+AVISO
+
+Uno.
+
+Dos.
+
+Ver en ScaliaHR http://acme.localhost:3000/inbox
+
+Si el botón no funciona, copia y pega este enlace en tu navegador: http://acme.localhost:3000/inbox
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de Acme Corp. Si no esperabas este correo, puedes ignorarlo.
+
+Dejar de recibir este aviso por correo http://acme.localhost:3000/unsubscribe?t=v1.abc.def

@@ -1,0 +1,14 @@
+Acme Corp
+
+
+TWO-STEP VERIFICATION (MFA) WAS RESET
+
+Ana Torres removed the two-step verification (MFA) methods of the account of Rosa Pérez in Acme Corp.
+
+All of the person's sessions were ended. If your company requires MFA, they have to set up a new method at their next sign-in.
+
+You get this notice because you administer Acme Corp in ScaliaHR. If you do not recognize this change, check the audit log.
+
+----------------------------------------
+
+Sent by ScaliaHR on behalf of Acme Corp. If you were not expecting this email, you can ignore it.

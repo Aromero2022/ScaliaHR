@@ -1,0 +1,18 @@
+Acme Corp
+
+
+WELCOME TO ACME CORP
+
+Hi Ana,
+
+Elena invited you to join Acme Corp on ScaliaHR.
+
+The link expires in 72 hours.
+
+Accept invitation http://acme-corp.localhost:3000/invite/t1
+
+If the button does not work, copy and paste this link into your browser: http://acme-corp.localhost:3000/invite/t1
+
+----------------------------------------
+
+Sent by ScaliaHR on behalf of Acme Corp. If you were not expecting this email, you can ignore it.

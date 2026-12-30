@@ -147,4 +147,96 @@ export const CASES: Record<string, { job: RenderableEmail; tenant: TenantBrandin
     tenant: ACME,
     subject: "Acme Corp te invitó a ScaliaHR",
   },
+  // The variants the cases above leave out: the other language, with and without an employee number.
+  "invitation-en": {
+    job: job({
+      template: "invitation",
+      tenantId,
+      to,
+      locale: "en",
+      data: { acceptUrl: "http://acme-corp.localhost:3000/invite/t1", inviterName: "Elena", inviteeName: "Ana" },
+    }),
+    tenant: ACME,
+    subject: "Acme Corp invited you to ScaliaHR",
+  },
+  "invitation-es-anonymous": {
+    job: job({ template: "invitation", tenantId, to, data: { acceptUrl: "http://acme-corp.localhost:3000/invite/t1" } }),
+    tenant: ACME,
+    subject: "Acme Corp te invitó a ScaliaHR",
+  },
+  "password-reset-en": { job: reset({}, "en"), tenant: ACME, subject: "Reset your Acme Corp password" },
+  "password-reset-es-hr": { job: reset({ requestedBy: "hr" }), tenant: ACME, subject: "Restablece tu contraseña de Acme Corp" },
+  "account-locked-en": {
+    job: job({ template: "account_locked", tenantId, to, locale: "en", data: { lockedForMinutes: 15 } }),
+    tenant: ACME,
+    subject: "Your Acme Corp account was locked",
+  },
+  "account-locked-es-one": {
+    job: job({ template: "account_locked", tenantId, to, data: { lockedForMinutes: 1 } }),
+    tenant: ACME,
+    subject: "Tu cuenta de Acme Corp se bloqueó",
+  },
+  "owner-notice-temporary-es-no-number": { job: ownerNotice("temporary_password_set", null), tenant: ACME, subject: "Se creó una contraseña temporal en Acme Corp" },
+  "owner-notice-temporary-en": { job: ownerNotice("temporary_password_set", "EMP-030", "en"), tenant: ACME, subject: "A temporary password was created in Acme Corp" },
+  "owner-notice-temporary-en-no-number": { job: ownerNotice("temporary_password_set", null, "en"), tenant: ACME, subject: "A temporary password was created in Acme Corp" },
+  "owner-notice-changed-es-number": { job: ownerNotice("changed_after_reset", "EMP-030"), tenant: ACME, subject: "Se cambió una contraseña temporal en Acme Corp" },
+  "owner-notice-changed-en": { job: ownerNotice("changed_after_reset", null, "en"), tenant: ACME, subject: "A temporary password was changed in Acme Corp" },
+  "owner-notice-changed-en-number": { job: ownerNotice("changed_after_reset", "EMP-030", "en"), tenant: ACME, subject: "A temporary password was changed in Acme Corp" },
+  "owner-notice-link-es": { job: ownerNotice("reset_link_requested", "EMP-031"), tenant: ACME, subject: "Se pidió un enlace de restablecimiento en Acme Corp" },
+  "owner-notice-link-es-no-number": { job: ownerNotice("reset_link_requested", null), tenant: ACME, subject: "Se pidió un enlace de restablecimiento en Acme Corp" },
+  "owner-notice-link-en-no-number": { job: ownerNotice("reset_link_requested", null, "en"), tenant: ACME, subject: "A reset link was requested in Acme Corp" },
+  "owner-notice-mfa-es-number": { job: ownerNotice("mfa_reset", "EMP-032"), tenant: ACME, subject: "Se restableció la verificación en dos pasos (MFA) de una cuenta en Acme Corp" },
+  "owner-notice-mfa-en": { job: ownerNotice("mfa_reset", null, "en"), tenant: ACME, subject: "Two-step verification (MFA) was reset for an account in Acme Corp" },
+  "owner-notice-mfa-en-number": { job: ownerNotice("mfa_reset", "EMP-032", "en"), tenant: ACME, subject: "Two-step verification (MFA) was reset for an account in Acme Corp" },
+  "account-mfa-reset-en": {
+    job: job({ template: "account_mfa_reset", tenantId, to, locale: "en", data: {} }),
+    tenant: ACME,
+    subject: "Your two-step verification was reset in Acme Corp",
+  },
+  // A subject longer than the preview.
+  "account-locked-es-long-name": {
+    job: job({ template: "account_locked", tenantId, to, data: { lockedForMinutes: 15 } }),
+    tenant: { tenantName: `Acme ${"y Compañía ".repeat(15)}` },
+    subject: "Tu cuenta de Acme y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía y Compañía se bloqueó",
+  },
+  // More than one blank line, the default button and only one footer link.
+  "notification-es-blank-lines": {
+    job: job({
+      template: "notification",
+      tenantId,
+      to,
+      data: {
+        title: "Aviso",
+        body: "Uno.\n\n\n\nDos.",
+        actionUrl: "http://acme.localhost:3000/inbox",
+        unsubscribeUrl: "http://acme.localhost:3000/unsubscribe?t=v1.abc.def",
+      },
+    }),
+    tenant: ACME,
+    subject: "Aviso",
+  },
+  // Line breaks inside each value that is not a paragraph, and both footer links in English.
+  "notification-en-breaks": {
+    job: job({
+      template: "notification",
+      tenantId,
+      to,
+      locale: "en",
+      data: {
+        title: "Your request\nwas approved",
+        body: "Only text.",
+        actionUrl: "http://acme.localhost:3000/inbox",
+        actionLabel: "See\nrequest",
+        unsubscribeUrl: "http://acme.localhost:3000/unsubscribe?t=v1.abc.def",
+        preferencesUrl: "http://acme.localhost:3000/profile/notifications",
+      },
+    }),
+    tenant: { tenantName: "Acme\nCorp" },
+    subject: "Your request\nwas approved",
+  },
+  "notification-en-default-button": {
+    job: job({ template: "notification", tenantId, to, locale: "en", data: { title: "Notice", body: "Only text.", actionUrl: "http://acme.localhost:3000/inbox" } }),
+    tenant: ACME,
+    subject: "Notice",
+  },
 };

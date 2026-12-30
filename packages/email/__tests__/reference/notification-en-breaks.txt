@@ -1,0 +1,16 @@
+Acme Corp
+
+
+YOUR REQUEST WAS APPROVED
+
+Only text.
+
+See request http://acme.localhost:3000/inbox
+
+If the button does not work, copy and paste this link into your browser: http://acme.localhost:3000/inbox
+
+----------------------------------------
+
+Sent by ScaliaHR on behalf of Acme Corp. If you were not expecting this email, you can ignore it.
+
+Stop getting this notice by email http://acme.localhost:3000/unsubscribe?t=v1.abc.def · Choose which notices you get http://acme.localhost:3000/profile/notifications

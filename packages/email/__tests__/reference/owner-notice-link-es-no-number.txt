@@ -1,0 +1,14 @@
+Acme Corp
+
+
+SE PIDIÓ UN ENLACE DE RESTABLECIMIENTO
+
+Ana Torres pidió un enlace de un solo uso para restablecer la contraseña de Rosa Pérez en Acme Corp.
+
+El enlace llega solo al correo de la persona y vence en 15 minutos. Al enviarse, la contraseña anterior deja de funcionar.
+
+Recibes este aviso porque administras Acme Corp en ScaliaHR. Si no reconoces este cambio, revisa la bitácora de auditoría.
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de Acme Corp. Si no esperabas este correo, puedes ignorarlo.

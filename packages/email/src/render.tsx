@@ -93,7 +93,7 @@ export async function renderEmail(job: RenderableEmail, tenant: TenantBranding |
     }
   }
 
-  // Not renderToStaticMarkup: it joins neighboring texts, and the space between their letters changes.
+  // Not renderToStaticMarkup: it joins neighboring texts into one, which a browser spaces by a pixel or so otherwise (seen in Chromium).
   const html = DOCTYPE + renderToString(<Layout locale={locale} branding={branding} content={content} />);
   const { logo } = branding;
   return {

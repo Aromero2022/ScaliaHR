@@ -874,6 +874,8 @@ describe("Prisma CLI: in neither production image", () => {
     const closure = productionClosure("apps/worker");
     expect(closure.size).toBeGreaterThan(25);
     expect(closure.has("node_modules/pg-boss")).toBe(true);
+    // Reached only through packages/email: the walk does follow the workspaces.
+    expect(closure.has("node_modules/nodemailer")).toBe(true);
     for (const name of PRISMA_CLI) {
       expect(copies(name).length, name).toBeGreaterThan(0);
       expect(copies(name).filter(({ entry }) => closure.has(entry)), name).toEqual([]);

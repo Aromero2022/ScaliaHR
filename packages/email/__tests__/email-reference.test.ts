@@ -10,8 +10,11 @@ const reference = (file: string) => readFileSync(path.join(REFERENCE, file), "ut
 
 const render = (name: string) => renderEmail(CASES[name].job, CASES[name].tenant, APP);
 
-/** Without the comments React itself adds. Outlook's conditional comments stay: they are part of the email. */
-const withoutReactComments = (html: string) => html.replace(/<!--(?:\$|\/\$|html|head|body| )-->/g, "");
+/**
+ * Without the markers React adds for a browser that hydrates. The empty comment between two texts stays, because
+ * without it they become one and the space between their letters changes; so do Outlook's conditional comments.
+ */
+const withoutReactMarkers = (html: string) => html.replace(/<!--(?:\$|\/\$|html|head|body)-->/g, "");
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#x27;": "'" };
 const decode = (value: string) => value.replace(/&(?:amp|lt|gt|quot|#x27);/g, (entity) => ENTITIES[entity]);
@@ -68,8 +71,8 @@ describe("each email against its reference", () => {
       expect(preview(html)).toBe(preview(before));
     });
 
-    it("keeps the HTML, React's own comments apart", async () => {
-      expect(withoutReactComments((await render(name)).html)).toBe(withoutReactComments(reference(`${name}.html`)));
+    it("keeps the HTML, React's own markers apart", async () => {
+      expect(withoutReactMarkers((await render(name)).html)).toBe(withoutReactMarkers(reference(`${name}.html`)));
     });
 
     it("keeps the plain text byte for byte", async () => {

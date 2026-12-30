@@ -24046,20 +24046,21 @@ for the emails (the email module and D20); the rest of D20 stays.
 
 **How it is held.**
 
-- `__tests__/reference/` keeps the HTML and the plain text of 16 emails (the
-  six templates, with their variants, and hostile text) as React Email wrote
-  them. `email-reference.test.ts` compares the subject, the HTML and the text
+- `__tests__/reference/` keeps the HTML and the plain text of 39 emails (the
+  six templates, with their variants in both languages, and hostile text) as
+  React Email wrote them. `email-reference.test.ts` compares the subject, the HTML and the text
   with them; only the comments React adds for itself are left out. A change to
   an email is a change to its reference, on purpose.
 - `npm-audit-open-findings.test.ts` fails if the lockfile installs
-  `@react-email/*`, `react-email`, `html-to-text`, `domutils` below 4.1 or an
-  `htmlparser2` that `npm audit` lists, and if a file of the repository names
-  them between quotes. The hard condition of 2026-12-23 stays: no code that
+  `@react-email/*`, `react-email`, `html-to-text`, `domutils` below 4.1 or
+  `htmlparser2` 3.4.0 to 10.1.0 (the range `npm audit` lists), and if a file
+  of `apps/`, `packages/`, `scripts/` or `load/`, a workflow, an action, the
+  root `package.json` or `docker-compose.yml` names them between quotes. The hard condition of 2026-12-23 stays: no code that
   handles HTML of users or tenants uses those versions.
 
-**Known differences.** Two, both in the plain text only. With a logo, a line
-break inside the company's name is now a space, as it already was without a
-logo. A value made of invisible characters alone (a zero-width space) can
+**Known differences.** Two, both in the plain text only. With a logo, a run
+of white space inside the company's name (a line break, two spaces) is now one
+space, as it already was without a logo. A value made of invisible characters alone (a zero-width space) can
 leave a different blank.
 
 ## Known Risk — Effective Records Readable Across Tenants
