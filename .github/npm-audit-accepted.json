@@ -104,7 +104,7 @@
       "severity": "moderate",
       "advisories": [],
       "workspace": "mobile",
-      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/config-plugins, glob, sucrase. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
+      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @expo/config-plugins, glob. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
       "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
       "reviewBy": "2027-03-29"
     },
@@ -224,15 +224,6 @@
       "reviewBy": "2027-03-29"
     },
     {
-      "package": "sucrase",
-      "severity": "moderate",
-      "advisories": [],
-      "workspace": "mobile",
-      "reason": "Sin aviso propio: lo reporta npm audit porque depende de glob. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
-      "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
-      "reviewBy": "2027-03-29"
-    },
-    {
       "package": "uuid",
       "severity": "moderate",
       "advisories": [
@@ -250,58 +241,6 @@
       "workspace": "mobile",
       "reason": "Sin aviso propio: lo reporta npm audit porque depende de uuid. Solo lo usan las herramientas de Expo 52 y de React Native de apps/mobile. El CI no corre herramientas de Expo ni construye apps/mobile, y .dockerignore lo deja fuera de las imágenes del web y del worker (npm-audit-open-findings.test.ts). La condición no cubre un `expo start` en una máquina de desarrollo.",
       "phase": "Al retomar mobile (Expo 52 a una versión mayor); a más tardar antes de entrar a la Fase 23",
-      "reviewBy": "2027-03-29"
-    },
-    {
-      "package": "@react-email/components",
-      "severity": "high",
-      "advisories": [],
-      "workspace": "email (corre en el worker)",
-      "reason": "Sin aviso propio: lo reporta npm audit porque depende de @react-email/render. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la importa (npm-audit-open-findings.test.ts; el lockfile también la instala para el web, que no la carga). No existe una versión de @react-email/components que la corrija.",
-      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
-      "reviewBy": "2027-03-29"
-    },
-    {
-      "package": "@react-email/render",
-      "severity": "high",
-      "advisories": [],
-      "workspace": "email (corre en el worker)",
-      "reason": "Sin aviso propio: lo reporta npm audit porque depende de html-to-text. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la importa (npm-audit-open-findings.test.ts; el lockfile también la instala para el web, que no la carga). No existe una versión de @react-email/components que la corrija.",
-      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
-      "reviewBy": "2027-03-29"
-    },
-    {
-      "package": "domutils",
-      "severity": "high",
-      "advisories": [
-        "GHSA-42h4-gpjh-8xhf",
-        "GHSA-qx47-vpjg-465w",
-        "GHSA-f3vc-4w2g-4762",
-        "GHSA-5pwf-qwq7-cwxj",
-        "GHSA-pvqx-4ghw-x6gp",
-        "GHSA-67qx-9g9r-35qr"
-      ],
-      "workspace": "email (corre en el worker)",
-      "reason": "La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la importa (npm-audit-open-findings.test.ts; el lockfile también la instala para el web, que no la carga). No existe una versión de @react-email/components que la corrija.",
-      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
-      "reviewBy": "2027-03-29"
-    },
-    {
-      "package": "html-to-text",
-      "severity": "high",
-      "advisories": [],
-      "workspace": "email (corre en el worker)",
-      "reason": "Sin aviso propio: lo reporta npm audit porque depende de htmlparser2. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la importa (npm-audit-open-findings.test.ts; el lockfile también la instala para el web, que no la carga). No existe una versión de @react-email/components que la corrija.",
-      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
-      "reviewBy": "2027-03-29"
-    },
-    {
-      "package": "htmlparser2",
-      "severity": "high",
-      "advisories": [],
-      "workspace": "email (corre en el worker)",
-      "reason": "Sin aviso propio: lo reporta npm audit porque depende de domutils. La cadena solo analiza el HTML que genera el JSX de packages/email; el texto de un tenant entra como texto o atributo, que React escapa, con tope de 5000 caracteres, y ningún otro workspace la importa (npm-audit-open-findings.test.ts; el lockfile también la instala para el web, que no la carga). No existe una versión de @react-email/components que la corrija.",
-      "phase": "Antes del PR 8 de la Fase 11 (condición de entrada: ningún HTML de usuarios o tenants pasa por htmlparser2 ni por domutils menores a 4.1)",
       "reviewBy": "2027-03-29"
     },
     {

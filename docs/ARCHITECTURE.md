@@ -1008,6 +1008,8 @@ click tracking off and sets the shortest retention it allows.
 
 **Email module (`lib/email`):**
 - React Email templates, multi-language, branded per tenant.
+  ➕ Note of 2026-12-30: since D82 they are the package's own React
+  components; React Email is not installed.
 - Webhooks from Resend feed a per-tenant delivery log (sent, delivered,
   bounced, complained).
 - Staging keys only send to test email addresses.
@@ -2219,6 +2221,8 @@ Mailpit of Supabase local; Resend plugs into the same adapter in Phase 23
 - React Email templates: `invitation`, `password_reset` and a generic
   `notification` (title, paragraphs, optional action). Spanish and English;
   the locale is the job's, then the tenant's `platform.locale`, then Spanish.
+  ➕ Note of 2026-12-30: written with the package's own components, not React
+  Email (D82).
 - Branding: tenant name, logo and primary color from `system_configurations`
   key `company.branding` (`{"logoUrl", "primaryColor"}`), which only tenant
   admins can write. A logo must be `http(s)` and a color `#RRGGBB`; otherwise,
@@ -14351,6 +14355,7 @@ own tables, guard triggers and Server Actions:
   (`/profile/notifications`); a CHECK keeps `workflow.assigned` on. The
   texts are a map by locale and event in `apps/worker/src/notifications.ts`
   and one React Email template in `packages/email`; no tenant edits them.
+  ➕ Note of 2026-12-30: that template no longer uses React Email (D82).
 - **Picklists (D65).** Four tables, `admin.manage_picklists`, CSV import
   and export. `picklist_field_bindings()` (an IMMUTABLE SQL function) maps
   each EC column to its picklist; `picklist_codes_check()` checks new or
@@ -16342,6 +16347,9 @@ template's read is skipped. The notification email keeps a single line
 break inside a paragraph (`<br>`), so the text the administrator writes
 and previews is the one sent; React Email writes text, never HTML, so a
 name or a text with `<` stays text.
+
+➕ Note of 2026-12-30: React itself does that escaping, and still does without
+React Email (D82).
 
 **App:**
 
@@ -24001,6 +24009,59 @@ record of what exists until then.
    customer, the platform or both?
 3. One PostgreSQL server with a database and a user per tenant, or one server
    per instance? «Nothing shared but the image and the server» admits both.
+
+## D82 — Emails Without React Email: Own Components, Plain Text From the Same Structure
+
+**Status:** ➕ accepted (2026-12-30), the user's decision of 2026-12-30, built
+in a short pull request of Phase 11. It meets the entry condition of PR 8
+(ROADMAP, «PR 8 — Manage Home Page»). It replaces the choice of React Email
+for the emails (the email module and D20); the rest of D20 stays.
+
+**Findings.**
+
+- `packages/email` used `@react-email/components` 1.0.12, which npm marks as
+  no longer supported. It brought `@react-email/render`, `html-to-text`,
+  `htmlparser2` 8.0.2 and `domutils` 3.2.2: five high findings of `npm audit`,
+  with advisories against `domutils` up to 4.0.2. No other workspace used them.
+- No supported release fixes the chain. Checked on 2026-12-30 by installing
+  each one: `react-email` 6.11.24, `@react-email/render` 2.3.3 and
+  `html-to-text` 10.0.1 all bring `htmlparser2` 10.1.0 and `domutils` 3.2.2.
+- The parser had one use: turning the HTML of our own templates into the
+  plain-text version.
+
+**Decision.**
+
+- Each template returns what the email says, in order (`EmailContent`:
+  preview, heading, paragraphs, action, footer links). `Layout` writes the
+  HTML from it and `plainText` the plain text. Neither is made from the other,
+  so nothing in the repository parses HTML.
+- The HTML comes from `react-dom/server`, which was already a dependency, and
+  from a few components of the package (`templates/components.tsx`): tables
+  and inline styles. React escapes every value. The only raw HTML is two
+  constants, the comments that give the button its padding in Outlook.
+- No new dependency. `react-dom-server.d.ts` declares the one function used,
+  in place of `@types/react-dom`.
+- The contract of the package, the events, the queues and nodemailer do not
+  change.
+
+**How it is held.**
+
+- `__tests__/reference/` keeps the HTML and the plain text of 39 emails (the
+  six templates, with their variants in both languages, and hostile text) as
+  React Email wrote them. `email-reference.test.ts` compares the subject, the HTML and the text
+  with them; only the comments React adds for itself are left out. A change to
+  an email is a change to its reference, on purpose.
+- `npm-audit-open-findings.test.ts` fails if the lockfile installs
+  `@react-email/*`, `react-email`, `html-to-text`, `domutils` below 4.1 or
+  `htmlparser2` 3.4.0 to 10.1.0 (the range `npm audit` lists), and if a file
+  of `apps/`, `packages/`, `scripts/` or `load/`, a workflow, an action, the
+  root `package.json` or `docker-compose.yml` names them between quotes. The hard condition of 2026-12-23 stays: no code that
+  handles HTML of users or tenants uses those versions.
+
+**Known differences.** Two, both in the plain text only. With a logo, a run
+of white space inside the company's name (a line break, two spaces) is now one
+space, as it already was without a logo. A value made of invisible characters alone (a zero-width space) can
+leave a different blank.
 
 ## Known Risk — Effective Records Readable Across Tenants
 

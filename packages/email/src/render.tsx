@@ -1,22 +1,28 @@
-import { render } from "@react-email/components";
-import type { ReactElement } from "react";
+import { renderToString } from "react-dom/server";
 import { resolveBranding, type TenantBranding } from "./branding.js";
 import type { Locale, RenderableEmail } from "./contract.js";
+import type { EmailContent } from "./templates/content.js";
 import type { InlineAttachment } from "./transport.js";
 import {
-  AccountLocked,
+  accountLocked,
   accountLockedSubject,
-  AccountMfaReset,
+  accountMfaReset,
   accountMfaResetSubject,
-  AccountPasswordResetNotice,
+  accountPasswordResetNotice,
   accountPasswordResetNoticeSubject,
-  Invitation,
+  invitation,
   invitationSubject,
-  Notification,
-  PasswordReset,
+  notification,
+  passwordReset,
   passwordResetSubject,
 } from "./templates/index.js";
+import { Layout } from "./templates/Layout.js";
+import { plainText } from "./templates/plain-text.js";
 import { assertAppUrl } from "./urls.js";
+
+// XHTML 1.0 Transitional: what the clients that render with Word or in quirks mode expect.
+const DOCTYPE =
+  '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">';
 
 export interface RenderedEmail {
   subject: string;
@@ -39,34 +45,34 @@ export interface RenderOptions {
 export async function renderEmail(job: RenderableEmail, tenant: TenantBranding | null, options: RenderOptions): Promise<RenderedEmail> {
   const branding = resolveBranding(tenant);
   const locale: Locale = job.locale ?? branding.locale ?? "es";
-  let element: ReactElement;
+  let content: EmailContent;
   let subject: string;
 
   switch (job.template) {
     case "invitation": {
       const safe = { ...job, data: { ...job.data, acceptUrl: assertAppUrl(job.data.acceptUrl, options.appBaseUrl) } };
-      element = <Invitation job={safe} locale={locale} branding={branding} />;
+      content = invitation({ job: safe, locale, branding });
       subject = invitationSubject(locale, branding);
       break;
     }
     case "password_reset": {
       const safe = { ...job, data: { ...job.data, resetUrl: assertAppUrl(job.data.resetUrl, options.appBaseUrl) } };
-      element = <PasswordReset job={safe} locale={locale} branding={branding} />;
+      content = passwordReset({ job: safe, locale, branding });
       subject = passwordResetSubject(locale, branding);
       break;
     }
     case "account_locked": {
-      element = <AccountLocked job={job} locale={locale} branding={branding} />;
+      content = accountLocked({ job, locale, branding });
       subject = accountLockedSubject(locale, branding);
       break;
     }
     case "account_password_reset_notice": {
-      element = <AccountPasswordResetNotice job={job} locale={locale} branding={branding} />;
+      content = accountPasswordResetNotice({ job, locale, branding });
       subject = accountPasswordResetNoticeSubject(job, locale, branding);
       break;
     }
     case "account_mfa_reset": {
-      element = <AccountMfaReset job={job} locale={locale} branding={branding} />;
+      content = accountMfaReset({ job, locale, branding });
       subject = accountMfaResetSubject(locale, branding);
       break;
     }
@@ -81,20 +87,19 @@ export async function renderEmail(job: RenderableEmail, tenant: TenantBranding |
           preferencesUrl: app(job.data.preferencesUrl),
         },
       };
-      element = <Notification job={safe} locale={locale} branding={branding} />;
+      content = notification({ job: safe, locale, branding });
       subject = job.data.title;
       break;
     }
   }
 
-  const [html, plain] = await Promise.all([render(element), render(element, { plainText: true })]);
+  // Not renderToStaticMarkup: it joins neighboring texts into one, which a browser spaces by a pixel or so otherwise (seen in Chromium).
+  const html = DOCTYPE + renderToString(<Layout locale={locale} branding={branding} content={content} />);
   const { logo } = branding;
-  // The plain text skips images: with the logo, it starts with the company name as it does without one.
-  const text = logo ? `${branding.tenantName}\n\n\n${plain}` : plain;
   return {
     subject,
     html,
-    text,
+    text: plainText(content, locale, branding),
     ...(logo && { attachments: [{ filename: "logo.png", content: logo.png, contentType: "image/png" as const, cid: logo.cid }] }),
   };
 }

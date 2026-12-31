@@ -1,0 +1,14 @@
+Acme Corp
+
+
+SE RESTABLECIÓ UNA VERIFICACIÓN EN DOS PASOS (MFA)
+
+Ana Torres quitó los métodos de verificación en dos pasos (MFA) de la cuenta de Rosa Pérez (número de empleado EMP-032) en Acme Corp.
+
+Se cerraron todas las sesiones de la persona. Si tu empresa exige MFA, en su siguiente inicio de sesión tiene que configurar un método nuevo.
+
+Recibes este aviso porque administras Acme Corp en ScaliaHR. Si no reconoces este cambio, revisa la bitácora de auditoría.
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de Acme Corp. Si no esperabas este correo, puedes ignorarlo.

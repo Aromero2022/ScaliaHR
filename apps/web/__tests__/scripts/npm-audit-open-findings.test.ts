@@ -7,17 +7,12 @@ import { parse } from "yaml";
 
 /**
  * npm audit, 2026-12-23 (docs/ROADMAP.md, «Tabla de cumplimiento», row «Cadena
- * de suministro de npm»). Five groups of findings stay open because their fix
+ * de suministro de npm»). Four groups of findings stay open because their fix
  * is a major version or does not exist yet. Each stays open on a
  * condition, listed below, on where the vulnerable code is installed, runs
  * or listens, or on what it reads, and these tests fail when one of those
  * conditions stops holding in one of the forms they read:
  *  - mobile (Expo 52): CI runs no Expo tooling and builds no apps/mobile;
- *  - emails (htmlparser2 8 and domutils 3): only packages/email reaches them,
- *    and only with the HTML its own JSX renders (a tenant's text, the body
- *    of a notification for one, enters that JSX as a text child, which React
- *    escapes, as it does the attribute values; no test here looks at where
- *    they come from);
  *  - Prisma CLI (deepmerge-ts 7): it is in neither production image (CI
  *    and the build stage of the web image do run it);
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
@@ -26,6 +21,9 @@ import { parse } from "yaml";
  *    with the one plugin apps/web/postcss.config.mjs names; no code of ours
  *    that ships or that CI runs outside the tests imports postcss, and the
  *    copies with an advisory are the ones next and @expo/metro-config pin.
+ * The emails group (htmlparser2 8 and domutils 3, brought by @react-email) is
+ * not open any more (D82): its tests here now fail if the lockfile installs
+ * that chain again or a file names it between quotes.
  * What npm audit itself reports is compared with a list by
  * scripts/check-npm-audit.mjs (check-npm-audit.test.ts), not here.
  * These tests read text: the end of that ROADMAP row lists the forms the reviews
@@ -675,26 +673,89 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
   });
 });
 
-describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () => {
-  // @react-email/render turns HTML into text with html-to-text, which parses it
-  // with htmlparser2; htmlparser2 loads domutils, whose advisories keep the
-  // chain open. npm hoists them all to the root node_modules, so any workspace
-  // could import them without declaring them. A name of those packages
-  // between quotes counts as an import, whatever stands before it: `from`,
-  // `require(`, or a variable that an `import()` or a `createRequire` takes
-  // later. The quotes may be escaped, as a package.json or an exec form
-  // writes them.
+describe("emails: no @react-email and no affected HTML parser installed", () => {
+  // D82: packages/email renders its own JSX and writes the plain text from the
+  // same structure, so nothing turns HTML into text. npm hoists to the root
+  // node_modules, so any workspace could import a package that another brings.
+  // A name of those packages between quotes counts as an import, whatever
+  // stands before it: `from`, `require(`, or a variable that an `import()` or a
+  // `createRequire` takes later. The quotes may be escaped, as a package.json
+  // or an exec form writes them.
   const HTML_PARSERS = ["htmlparser2", "domutils", "html-to-text", "@selderee/plugin-htmlparser2"];
   const importOf = (names: string) => new RegExp(`\\\\*["'\`](?:${names})(?:/[^"'\`]*)?\\\\*["'\`]`);
-  const PARSER_IMPORT = importOf(HTML_PARSERS.join("|"));
-  const IMPORT = importOf([...HTML_PARSERS, "@react-email/[\\w-]+"].join("|"));
+  const IMPORT = importOf([...HTML_PARSERS, "react-email", "@react-email/[\\w-]+"].join("|"));
+  const isReactEmail = (name: string) => name === "react-email" || name.startsWith("@react-email/");
   // This file quotes the imports it looks for, so it is not read.
   const SELF = "apps/web/__tests__/scripts/npm-audit-open-findings.test.ts";
   const isSource = (file: string) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);
-  // The folders with the code that ships and the code CI runs: every file of theirs outside packages/email, but this one, whatever its type.
-  const OUTSIDE_EMAIL = files("apps", "packages", "scripts", "load").filter((file) => !file.startsWith("packages/email/") && file !== SELF);
-  const SOURCES = OUTSIDE_EMAIL.filter(isSource);
-  const EMAIL_SOURCES = files("packages/email").filter((file) => isSource(file) && !file.startsWith("packages/email/__tests__/"));
+  // The folders with the code that ships and the code CI runs: every file of theirs, but this one, whatever its type.
+  const REPO_FILES = files("apps", "packages", "scripts", "load").filter((file) => file !== SELF);
+  const SOURCES = REPO_FILES.filter(isSource);
+
+  /** -1, 0 or 1 by major.minor.patch; a prerelease comes before its release. */
+  const compare = (a: string, b: string) => {
+    const parts = (v: string) => [...v.split(/[-+]/)[0].split(".").map(Number), /^[\d.]+-/.test(v) ? 0 : 1];
+    const [x, y] = [parts(a), parts(b)];
+    const at = x.findIndex((n, i) => n !== y[i]);
+    return at < 0 ? 0 : Math.sign(x[at] - y[at]);
+  };
+
+  /**
+   * The lockfile entries that may not be installed, at any depth: @react-email,
+   * html-to-text and selderee's parser plugin in any version, domutils below
+   * 4.1 (its advisories) and htmlparser2 from 3.4.0 to 10.1.0. An entry is
+   * judged by the folder it is installed in and by the package it holds (an
+   * npm alias); one without a version counts as affected.
+   */
+  function forbiddenInstalls(packages: Record<string, { name?: string; version?: string }>): string[] {
+    return Object.entries(packages)
+      .filter(([key, { name, version }]) => {
+        if (!key.includes("node_modules/")) return false;
+        const names = [key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length), name ?? ""];
+        if (names.some((n) => isReactEmail(n) || n === "html-to-text" || n === "@selderee/plugin-htmlparser2")) return true;
+        if (names.includes("domutils")) return !version || compare(version, "4.1.0") < 0;
+        if (names.includes("htmlparser2")) return !version || (compare(version, "3.4.0") >= 0 && compare(version, "10.1.0") <= 0);
+        return false;
+      })
+      .map(([key, { version }]) => `${key}@${version}`);
+  }
+
+  it("judges a lockfile entry by name, version and depth", () => {
+    const refused: [string, { name?: string; version?: string }][] = [
+      ["node_modules/@react-email/components", { version: "1.0.12" }],
+      ["packages/email/node_modules/@react-email/render", { version: "99.0.0" }],
+      ["node_modules/react-email", { version: "5.0.0" }],
+      ["node_modules/html-to-text", { version: "99.0.0" }],
+      ["node_modules/a/node_modules/html-to-text", { version: "9.0.5" }],
+      ["node_modules/@selderee/plugin-htmlparser2", { version: "0.11.0" }],
+      ["node_modules/domutils", { version: "3.2.2" }],
+      ["node_modules/domutils", { version: "4.0.2" }],
+      ["node_modules/domutils", { version: "4.1.0-beta.1" }],
+      ["node_modules/a/node_modules/domutils", { version: "2.8.0" }],
+      ["node_modules/domutils", {}],
+      ["node_modules/htmlparser2", { version: "3.4.0" }],
+      ["node_modules/htmlparser2", { version: "8.0.2" }],
+      ["node_modules/a/node_modules/htmlparser2", { version: "10.1.0" }],
+      ["node_modules/htmlparser2", {}],
+      ["node_modules/parser-alias", { name: "htmlparser2", version: "8.0.2" }],
+    ];
+    for (const [key, entry] of refused) expect(forbiddenInstalls({ [key]: entry }), `${key}@${entry.version}`).toHaveLength(1);
+    expect(
+      forbiddenInstalls({
+        "node_modules/domutils": { version: "4.1.0" },
+        "node_modules/a/node_modules/domutils": { version: "5.0.0" },
+        "node_modules/htmlparser2": { version: "10.1.1" },
+        "node_modules/a/node_modules/htmlparser2": { version: "3.3.0" },
+        "node_modules/domutils-like": { version: "1.0.0" },
+        "packages/email": { name: "@scaliahr/email", version: "0.0.1" },
+      }),
+    ).toEqual([]);
+  });
+
+  it("the lockfile installs none of them", () => {
+    expect(Object.keys(LOCK).length).toBeGreaterThan(500);
+    expect(forbiddenInstalls(LOCK)).toEqual([]);
+  });
 
   it("recognises those packages named between quotes", () => {
     for (const line of [
@@ -705,82 +766,37 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
       'import "domutils";',
       'import { toPlainText } from "@react-email/render";',
       'import { render } from "@react-email/components";',
+      'import { Html } from "react-email";',
       'const name = "domutils";',
       'const utils = createRequire(import.meta.url)("domutils");',
     ]) {
       expect(line, line).toMatch(IMPORT);
     }
-    expect('import { toPlainText } from "@react-email/render";').not.toMatch(PARSER_IMPORT);
     for (const line of ['import { render } from "@scaliahr/email/render";', "// htmlparser2 parses the HTML of the email", 'const name = "domutils-like";']) {
       expect(line, line).not.toMatch(IMPORT);
     }
   });
 
-  it("no file outside packages/email names them or @react-email between quotes", () => {
+  it("no file of the repository names them or @react-email between quotes", () => {
     expect(SOURCES.length).toBeGreaterThan(500);
     expect(SOURCES.some((file) => file.startsWith("apps/worker/src/"))).toBe(true);
+    expect(SOURCES).toContain("packages/email/src/render.tsx");
     // Nor a shell script, an npm script, a workflow or an image build, in a `node -e` for instance.
-    expect([...OUTSIDE_EMAIL, "package.json", ...CI_FILES, "docker-compose.yml"].filter((file) => IMPORT.test(read(file)))).toEqual([]);
+    expect([...REPO_FILES, "package.json", ...CI_FILES, "docker-compose.yml"].filter((file) => IMPORT.test(read(file)))).toEqual([]);
     expect("node -e 'require(\"domutils\")'").toMatch(IMPORT);
     expect(String.raw`"x": "node -e \"require(\"domutils\")\""`).toMatch(IMPORT);
     expect(JSON.stringify({ x: String.raw`node -e "require(\"domutils\")"` })).toMatch(IMPORT);
   });
 
-  // The HTML that reaches the parser is the one our own JSX renders: one call
-  // turns it into text; no file of the package, its own tests apart, uses
-  // dangerouslySetInnerHTML or toPlainText, names Markdown, Font or Tailwind
-  // (the installed @react-email components that set inner HTML from what they
-  // are given; Button sets numbers it computes) or imports the parser; and the package
-  // gives nobody else @react-email's render: its only door is renderEmail,
-  // which takes the data of a job and not an element.
-  it("packages/email parses only the HTML it renders from its own JSX", () => {
-    expect(EMAIL_SOURCES.length).toBeGreaterThan(10);
-    expect(EMAIL_SOURCES.filter((file) => /@react-email\//.test(read(file)))).toContain("packages/email/src/render.tsx");
-    expect(EMAIL_SOURCES.filter((file) => /plainText/.test(read(file)))).toEqual(["packages/email/src/render.tsx"]);
-    expect(read("packages/email/src/render.tsx").match(/plainText/g)).toHaveLength(1);
-    expect(read("packages/email/src/render.tsx")).toContain("render(element, { plainText: true })");
-    expect(EMAIL_SOURCES.filter((file) => PARSER_IMPORT.test(read(file)) || /dangerouslySetInnerHTML|toPlainText|\b(?:Markdown|Font|Tailwind)\b/.test(read(file)))).toEqual([]);
-    expect(EMAIL_SOURCES.filter((file) => /\bexport\b[^;]*?\bfrom\s*["']@react-email\//.test(read(file)))).toEqual([]);
-    // Only render.tsx holds @react-email's render: in the other files, a name of @react-email between quotes
-    // stands only in a static import of named bindings that are not render, toPlainText, pretty or Markdown.
-    const NAMED_IMPORT = /\bimport\s*(?:type\s+)?\{([^}]*)\}\s*from\s*["']@react-email\/[^"']+["']/g;
-    const holdsRender = (file: string) =>
-      /["'`]@react-email\//.test(read(file).replace(NAMED_IMPORT, (whole, names: string) => (/\b(?:render|toPlainText|pretty|Markdown)\b/.test(names) ? whole : "")));
-    expect(EMAIL_SOURCES.filter(holdsRender)).toEqual(["packages/email/src/render.tsx"]);
-    expect(EMAIL_SOURCES.filter((file) => /@react-email\//.test(read(file))).length).toBeGreaterThan(1);
-    expect(read("packages/email/src/render.tsx").match(/^export\b(?! interface | type ).*$/gm)).toEqual([
-      "export async function renderEmail(job: RenderableEmail, tenant: TenantBranding | null, options: RenderOptions): Promise<RenderedEmail> {",
-    ]);
-    expect(read("packages/email/src/index.ts").split("\n").filter((line) => /render\.js/.test(line))).toEqual([
-      'export { renderEmail, type RenderedEmail, type RenderOptions } from "./render.js";',
-    ]);
-  });
-
-  it("no workspace other than packages/email declares them or @react-email", () => {
+  it("no workspace declares them or @react-email", () => {
     const workspaces = Object.keys(LOCK).filter((key) => key !== "" && !key.includes("node_modules"));
     expect(workspaces).toEqual(["apps/mobile", "apps/web", "apps/worker", "packages/email", "packages/shared", "packages/storage"]);
     const declaring = ["", ...workspaces].filter((key) => {
       const pkg = LOCK[key];
       const declared = Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies, ...pkg.devDependencies });
-      return declared.some((name) => HTML_PARSERS.includes(name) || name.startsWith("@react-email/"));
+      return declared.some((name) => HTML_PARSERS.includes(name) || isReactEmail(name));
     });
-    expect(declaring).toEqual(["packages/email"]);
-  });
-
-  // One chain, from packages/email down: a second dependent of any link (a
-  // sanitizer or a scraper that brings htmlparser2, say) would put the open
-  // advisories in reach of other code. The advisories are domutils' (up to
-  // 4.0.2), and htmlparser2 8 asks for domutils ^3: this test stays until the
-  // chain installs a domutils and an htmlparser2 that npm audit clears.
-  it("the lockfile holds one copy of each, reached only through @react-email", () => {
-    const chain = (name: string) => copies(name).map(({ entry, dependents }) => ({ entry, dependents }));
-    expect(chain("domutils")).toEqual([{ entry: "node_modules/domutils", dependents: ["node_modules/htmlparser2"] }]);
-    expect(chain("htmlparser2")).toEqual([{ entry: "node_modules/htmlparser2", dependents: ["node_modules/html-to-text"] }]);
-    expect(chain("html-to-text")).toEqual([{ entry: "node_modules/html-to-text", dependents: ["node_modules/@react-email/render"] }]);
-    expect(chain("@react-email/render")).toEqual([
-      { entry: "node_modules/@react-email/render", dependents: ["node_modules/@react-email/components"] },
-    ]);
-    expect(chain("@react-email/components")).toEqual([{ entry: "node_modules/@react-email/components", dependents: ["packages/email"] }]);
+    expect(declaring).toEqual([]);
   });
 });
 
@@ -856,8 +872,10 @@ describe("Prisma CLI: in neither production image", () => {
   // above is the proof.
   it("the worker's production dependencies do not include the CLI", () => {
     const closure = productionClosure("apps/worker");
-    expect(closure.size).toBeGreaterThan(50);
+    expect(closure.size).toBeGreaterThan(25);
     expect(closure.has("node_modules/pg-boss")).toBe(true);
+    // Reached only through packages/email: the walk does follow the workspaces.
+    expect(closure.has("node_modules/nodemailer")).toBe(true);
     for (const name of PRISMA_CLI) {
       expect(copies(name).length, name).toBeGreaterThan(0);
       expect(copies(name).filter(({ entry }) => closure.has(entry)), name).toEqual([]);

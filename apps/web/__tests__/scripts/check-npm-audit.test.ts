@@ -456,7 +456,6 @@ describe(".github/npm-audit-accepted.json", () => {
 
   it("gives the entries of one group the same phase", () => {
     const GROUPS = [
-      "email (corre en el worker)",
       "mobile",
       "raíz (CLI de Prisma)",
       "web (y la copia de @expo/metro-config, de mobile)",

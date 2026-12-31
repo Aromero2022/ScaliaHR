@@ -205,7 +205,7 @@ function cleanValue(value: string): string {
  * pass, so a filled-in name is never read as a placeholder. The names lose
  * line breaks and control and format characters and are cut to valueMax; the subject
  * becomes one line of at most 150 units (no header injection). Escaping
- * belongs to the email's renderer (React Email writes text, never HTML).
+ * belongs to the email's renderer (React writes text, never HTML).
  */
 export function fillNotificationTemplate(template: TemplateText, values: TemplateValues, locale: TemplateLocale): { title: string; body: string } {
   if (values.link.length > TEMPLATE_LIMITS.linkMax) throw new Error("notification link is too long");

@@ -1,0 +1,14 @@
+Acme Corp
+
+
+SE CREÓ UNA CONTRASEÑA TEMPORAL
+
+Ana Torres creó una contraseña temporal para Rosa Pérez (número de empleado EMP-030) en Acme Corp.
+
+La contraseña temporal vence en 24 horas. Al iniciar sesión con ella, la persona tiene que elegir una contraseña nueva antes de ver cualquier dato.
+
+Recibes este aviso porque administras Acme Corp en ScaliaHR. Si no reconoces este cambio, revisa la bitácora de auditoría.
+
+----------------------------------------
+
+Enviado por ScaliaHR en nombre de Acme Corp. Si no esperabas este correo, puedes ignorarlo.
